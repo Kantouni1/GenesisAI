@@ -253,3 +253,34 @@ var retryBackup=Growth()
 retryBackup.life=retryPlan
 assert(retryBackup.validateBackup())
 print("PASS: failed-topic retention, retry, duplicate handling and backup validation")
+
+
+var memoryCandidate=Growth()
+assert(memoryCandidate.answerMode == .balanced)
+memoryCandidate.suggestMemory(from:"我喜欢天文学")
+assert(memoryCandidate.memorySuggestions.isEmpty)
+memoryCandidate.suggestMemories=true
+memoryCandidate.suggestMemory(from:"我喜欢天文学")
+memoryCandidate.suggestMemory(from:"我喜欢天文学")
+memoryCandidate.suggestMemory(from:"请记住我的密码")
+assert(memoryCandidate.memorySuggestions.count==1 && memoryCandidate.memories.isEmpty)
+let suggestionID=memoryCandidate.memorySuggestions[0].id
+assert(memoryCandidate.resolveMemorySuggestion(suggestionID,accept:true))
+assert(memoryCandidate.memories.count==1 && memoryCandidate.memorySuggestions.isEmpty)
+memoryCandidate.answerMode = .detailed
+let memoryCandidateRound=try JSONDecoder().decode(Growth.self,from:JSONEncoder().encode(memoryCandidate))
+assert(memoryCandidateRound.answerMode.budget==384)
+assert(memoryCandidateRound.validateBackup())
+var comparison=Growth()
+for (name,source) in [("天文学基础","来源甲 · 第1页"),("天文学续篇","来源甲 · 第2页"),("天文学研究","来源乙")] {
+    assert(comparison.life.enqueue(title:name,material:"天文学研究恒星和星系。",source:source))
+    let id=comparison.life.queue.last!.id
+    assert(comparison.life.complete(id:id,summary:"恒星和星系"))
+    assert(comparison.life.addReview(id:id,text:"对照原文"))
+    assert(comparison.approveStudy(id))
+}
+assert(comparison.comparisonSources(for:"天文学").count==2)
+assert(comparison.relatedStudyItems(to:comparison.life.queue[0]).count==2)
+comparison.recordExperience(.study,"天文学")
+assert(comparison.recentGrowthReport(days:7).contains("学习：1"))
+print("PASS: memory candidate confirmation, reply modes, distinct-source recall, knowledge associations and activity reporting")
