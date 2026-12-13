@@ -40,6 +40,24 @@ struct LearningState: Codable, Equatable {
     var idleThinking: Bool? = nil
     var idleDay: String? = nil
     var idleCount: Int? = nil
+    var autoStepDay: String? = nil
+    var autoStepCount: Int? = nil
+    var reflectionDay: String? = nil
+    static let autoStepLimit = 12
+    func canAutoStep(at now: Date = Date()) -> Bool {
+        foregroundAuto && (autoStepDay != Self.dayKey(now) || (autoStepCount ?? 0) < Self.autoStepLimit)
+    }
+    mutating func claimAutoStep(at now: Date = Date()) -> Bool {
+        guard canAutoStep(at:now) else {return false}
+        let key=Self.dayKey(now)
+        if autoStepDay != key {autoStepDay=key;autoStepCount=0}
+        autoStepCount=(autoStepCount ?? 0)+1
+        return true
+    }
+    mutating func claimReflection(at now: Date = Date()) -> Bool {
+        guard foregroundAuto, idleThinking == true, reflectionDay != Self.dayKey(now) else {return false}
+        reflectionDay=Self.dayKey(now);return true
+    }
     var dailyCount = 0
     var day = ""
     var lastStudy: Date? = nil
