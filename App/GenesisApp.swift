@@ -18,7 +18,6 @@ import PDFKit
     private let customModelKey = "genesis.model.preferCustom"
     private var documents: URL { FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0] }
     private var dataBackup: URL { documents.appendingPathComponent("Genesis-backup.json") }
-    @Published var pendingRestore = false
     @Published var proposal = ""
     @Published var diagnostics: [String] = []
     private func log(_ text: String) { diagnostics.append("\(DateFormatter.localizedString(from:Date(),dateStyle:.none,timeStyle:.medium)) \(text)"); if diagnostics.count > 30 {diagnostics.removeFirst(diagnostics.count-30)} }
@@ -445,9 +444,10 @@ import PDFKit
     }
     func removeNetworkTopic(_ topic: String) {guard !busy else {return};growth.life.removeTopic(topic);save()}
     func foregroundStudy() async {
-        for _ in 0..<6 {
+        for _ in 0..<12 {
             do {try await Task.sleep(nanoseconds: 60_000_000_000)} catch {return}
             guard !Task.isCancelled, growth.life.foregroundAuto else {return}
+            if ProcessInfo.processInfo.isLowPowerModeEnabled || ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical {continue}
             if ready && !busy && growth.life.canStudy() && growth.life.affect.energy >= 25 {
                 if growth.life.queue.contains(where:{$0.summary == nil}) {await study()}
                 else if growth.life.queue.contains(where:{ item in item.summary != nil && !growth.life.reviewLog.contains(where:{$0.itemID == item.id}) }) {await reviewStudy()}
@@ -492,14 +492,55 @@ struct Home: View {
     @State private var studyText = ""
     @State private var studyTitle = ""
     @State private var networkTopic = "人工智能"
+    @State private var memoryQuery = ""
     @State private var confirmRestore = false
     @State private var confirmClear = false
     @State private var confirmModelRemoval = false
     var body: some View {
         TabView {
             VStack(spacing:12) {
-                HStack { Image(systemName:"sparkles").font(.title); VStack(alignment:.leading) {Text(mind.growth.name).font(.title2.bold());Text(mind.status).font(.caption)};Spacer();if mind.busy {ProgressView();Button("停止"){mind.stop()}} }.padding()
-                ScrollView { LazyVStack(alignment:.leading,spacing:12) {ForEach(mind.growth.messages) {m in VStack(alignment:.leading) {Text(m.role).font(.caption).foregroundStyle(.secondary);Text(m.text).textSelection(.enabled);if m.role != "你" {Button {mind.speak(m.text)} label: {Label("朗读",systemImage:"speaker.wave.2")}.font(.caption)}}.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(.thinMaterial,in:RoundedRectangle(cornerRadius:16))}}.padding(.horizontal) }
+                HStack(spacing:12) {
+                    ZStack {
+                        Circle().fill(Color.cyan.opacity(0.13)).frame(width:48,height:48)
+                        Image(systemName:"sparkles").font(.title2).foregroundColor(.cyan)
+                    }
+                    VStack(alignment:.leading,spacing:3) {
+                        Text(mind.growth.name).font(.title2.bold())
+                        Text(mind.activeModel+" · "+mind.growth.life.affect.label).font(.caption).foregroundColor(.secondary)
+                        Text(mind.status).font(.caption).fixedSize(horizontal:false,vertical:true)
+                    }
+                    Spacer(minLength:4)
+                    if mind.busy {ProgressView();Button("停止"){mind.stop()}}
+                }.padding(12).background(.thinMaterial)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing:12) {
+                            if mind.growth.messages.isEmpty {
+                                VStack(spacing:10) {
+                                    Image(systemName:"sparkles").font(.system(size:44)).foregroundColor(.cyan)
+                                    Text("初生 · 本地智能体").font(.title2.bold())
+                                    Text("可以和我对话、让我阅读资料，或一起建立知识库。").font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
+                                }.padding(.vertical,32)
+                            }
+                            ForEach(mind.growth.messages) {m in
+                                HStack {
+                                    if m.role=="你" {Spacer(minLength:24)}
+                                    VStack(alignment:.leading,spacing:6) {
+                                        Text(m.role).font(.caption).foregroundColor(.secondary)
+                                        Text(m.text).textSelection(.enabled)
+                                        if m.role != "你" {
+                                            Button{mind.speak(m.text)} label:{Label("朗读",systemImage:"speaker.wave.2")}.font(.caption)
+                                        }
+                                    }.padding(12).background(m.role=="你" ? Color.cyan.opacity(0.13) : Color.secondary.opacity(0.09),in:RoundedRectangle(cornerRadius:16))
+                                    if m.role != "你" {Spacer(minLength:24)}
+                                }.id(m.id)
+                            }
+                            Color.clear.frame(height:1).id("chat-end")
+                        }.padding(.horizontal).padding(.vertical,8)
+                    }.onChange(of:mind.growth.messages.last?.id){_ in
+                        withAnimation(.easeOut(duration:0.2)){proxy.scrollTo("chat-end",anchor:.bottom)}
+                    }.onAppear{proxy.scrollTo("chat-end",anchor:.bottom)}
+                }
                 HStack {
                     TextField("与初生对话",text:$input).textFieldStyle(.roundedBorder)
                     Button {
@@ -541,7 +582,7 @@ struct Home: View {
                     Toggle("允许主动提出学习问题",isOn:Binding(get:{mind.growth.life.idleThinking == true},set:{value in mind.growth.life.idleThinking=value;mind.save()}))
                     Text("开启前台自动学习后，空闲且没有其他学习任务时，每天最多自主提出一个问题；问题保存在本地，不会自动联网或执行外部操作。").font(.caption)
                     Toggle("前台自动学习",isOn:Binding(get:{mind.growth.life.foregroundAuto},set:{mind.setAuto($0)}))
-                    Text("仅在 App 前台运行时学习资料或已授权的联网计划。每日最多完成6次；每次启用前台循环最多尝试6次。").font(.caption).foregroundStyle(.secondary)
+                    Text("仅在 App 前台运行时学习资料或已授权的联网计划。每日最多完成6次；每次前台循环最多检查12次，低电量模式及高温时暂停。").font(.caption).foregroundStyle(.secondary)
                     HStack { Text("累计学习"); Spacer(); Text("\(mind.growth.life.sessions) 次") }
                     Button("学习下一份资料"){Task{await mind.study()}}.disabled(!mind.ready || mind.busy || !mind.growth.life.canStudy() || !mind.growth.life.queue.contains(where:{$0.summary == nil}))
                     Button("自主提出学习问题"){Task{await mind.question()}}.disabled(!mind.ready || mind.busy)
@@ -585,6 +626,8 @@ struct Home: View {
                 }
                 Section("人格 · 模拟状态") {TextField("名字",text:$mind.growth.name).onSubmit{mind.save()};Text("好奇心 \(mind.growth.curiosity) / 100");Text("温和度 \(mind.growth.warmth) / 100");Text("信心 \(mind.growth.confidence) / 100");Text("成长版本 \(mind.growth.revision)");Text(mind.growth.strategy);HStack{Button("有帮助"){mind.growth.feedback(true);mind.save()};Button("需要改进"){mind.growth.feedback(false);mind.save()}}.buttonStyle(.borderless)}
                 Section("反思与更新") {Button("反思最近对话"){Task{await mind.reflect()}}.disabled(!mind.ready || mind.busy);if !mind.proposal.isEmpty {Text(mind.proposal);Button("确认更新"){mind.accept()};Button("舍弃"){mind.proposal=""}};Button("回退策略"){mind.rollback()};ForEach(Array(mind.growth.journal.suffix(10).enumerated()),id:\.offset){item in Text(item.element).font(.caption)}}
+            }.navigationTitle("成长中心") }.navigationViewStyle(.stack).tabItem{Label("成长",systemImage:"brain.head.profile")}
+            NavigationView { List {
                 Section("添加学习资料") {
                     Button("从文件导入学习资料"){importer=true}.disabled(mind.busy)
                     Text("PDF支持文字层，暂不支持扫描件识别；每次最多导入40段。").font(.caption)
@@ -593,7 +636,20 @@ struct Home: View {
                     Button("加入学习队列"){mind.addText(studyText,title:studyTitle.isEmpty ? "用户提供资料" : studyTitle);studyText=""}.disabled(mind.busy || studyText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || studyText.count > 6000)
                     Text("资料摘要先留在学习队列，经过原文自检并由你批准后才能用于知识检索。旧版未核实摘要也不再自动参与检索。").font(.caption)
                 }
-                Section("长期记忆 \(mind.growth.memories.count) 条") {Button("导入 PDF / TXT / MD / RTF"){importer=true}.disabled(mind.busy);Button("记住最近一条用户消息"){if let last=mind.growth.messages.last(where:{$0.role=="你"}){mind.growth.remember(last.text,source:"用户确认");mind.save()}};ForEach(mind.growth.memories.suffix(20).reversed()){m in VStack(alignment:.leading){Text(m.text).lineLimit(5);Text(m.source).font(.caption)}}.onDelete{indices in let ids=Array(mind.growth.memories.suffix(20).reversed()).enumerated().filter{indices.contains($0.offset)}.map{$0.element.id};for id in ids {mind.growth.deleteMemory(id)};mind.save()}}
+                Section("长期记忆 \(mind.growth.memories.count) 条") {
+                    TextField("检索长期记忆",text:$memoryQuery)
+                    Button("导入 PDF / TXT / MD / RTF"){importer=true}.disabled(mind.busy)
+                    Button("记住最近一条用户消息"){
+                        if let last=mind.growth.messages.last(where:{$0.role=="你"}){mind.growth.remember(last.text,source:"用户确认");mind.save()}
+                    }.disabled(mind.busy)
+                    ForEach(memoryQuery.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? Array(mind.growth.memories.suffix(20).reversed()) : mind.growth.recall(memoryQuery)){m in
+                        VStack(alignment:.leading,spacing:5){
+                            Text(m.text).textSelection(.enabled)
+                            Text(m.source).font(.caption).foregroundColor(.secondary)
+                            Button("删除此记忆",role:.destructive){mind.growth.deleteMemory(m.id);mind.save()}.font(.caption).disabled(mind.busy)
+                        }
+                    }
+                }
                 Section("知识复习 · 手动核对") {
                     if let item=mind.growth.life.dueReview() {
                         Text(item.title).font(.headline)
@@ -618,7 +674,7 @@ struct Home: View {
                         }
                     }
                 }
-            }.navigationTitle("成长中心") }.navigationViewStyle(.stack).tabItem{Label("成长",systemImage:"brain.head.profile")}
+            }.navigationTitle("知识与评估") }.navigationViewStyle(.stack).tabItem{Label("知识",systemImage:"books.vertical")}
             NavigationView { List {
                 Section("数据与隐私") {
                     Button("导出本地备份"){mind.exportBackup()}.disabled(mind.busy)
