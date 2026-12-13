@@ -62,7 +62,7 @@ struct ZhiweiMetric: View {
     }
 }
 
-struct ZhiweiDashboard: View {
+@MainActor struct ZhiweiDashboard: View {
     @ObservedObject var mind: Mind
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
@@ -90,7 +90,7 @@ struct ZhiweiDashboard: View {
     }
 }
 
-struct ZhiweiConversation: View {
+@MainActor struct ZhiweiConversation: View {
     @ObservedObject var mind: Mind
     @ObservedObject var voiceInput: VoiceInput
     @Binding var input: String
@@ -188,8 +188,8 @@ struct ZhiweiConversation: View {
                         Button {mind.rememberMessage(message)} label:{Image(systemName:"bookmark")}.disabled(mind.busy).accessibilityLabel("记住用户消息")
                     } else {
                         Button {voiceInput.stop();mind.speak(message.text)} label:{Image(systemName:"speaker.wave.2")}.accessibilityLabel("朗读")
-                        Button {mind.rateMessage(message.id,positive:true)} label:{Image(systemName:"hand.thumbsup")}.disabled(mind.busy).accessibilityLabel("有帮助")
-                        Button {mind.rateMessage(message.id,positive:false)} label:{Image(systemName:"hand.thumbsdown")}.disabled(mind.busy).accessibilityLabel("需要改进")
+                        Button {mind.rateMessage(message.id,positive:true)} label:{Image(systemName:mind.growth.messageRatings?[message.id] == true ? "hand.thumbsup.fill":"hand.thumbsup")}.disabled(mind.busy || mind.growth.messageRatings?[message.id] != nil).accessibilityLabel("有帮助")
+                        Button {mind.rateMessage(message.id,positive:false)} label:{Image(systemName:mind.growth.messageRatings?[message.id] == false ? "hand.thumbsdown.fill":"hand.thumbsdown")}.disabled(mind.busy || mind.growth.messageRatings?[message.id] != nil).accessibilityLabel("需要改进")
                     }
                 }.font(.caption).buttonStyle(.plain).foregroundColor(.secondary)
             }.padding(12).background(own ? Color.cyan.opacity(0.13):Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:16))
