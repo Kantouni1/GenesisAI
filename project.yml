@@ -9,8 +9,8 @@ targets:
     sources: [App, Engine]
     settings:
       base:
-        MARKETING_VERSION: '0.5.1'
-        CURRENT_PROJECT_VERSION: '6'
+        MARKETING_VERSION: '0.5.2'
+        CURRENT_PROJECT_VERSION: '7'
         PRODUCT_BUNDLE_IDENTIFIER: com.genesis.localmind
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: 初生
