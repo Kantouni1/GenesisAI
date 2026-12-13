@@ -339,7 +339,7 @@ import PDFKit
         status="正在本地思考"
         bot.systemPrompt=system
         let history=Array(growth.messages.suffix(6))
-        let facts=growth.recall(input).prefix(3).map{String($0.text.prefix(230))}.joined(separator:"\n")
+        let facts=growth.referenceContext(input)
         let context="\(growth.selfModel)\n建议策略：\(String(growth.strategy.prefix(80)))\n\(facts)"
         growth.append("你",input);save()
         UserDefaults.standard.set(true,forKey:modelRiskKey)
@@ -497,6 +497,21 @@ import PDFKit
     func accept() { guard !busy else {return}; var next = growth; guard next.improve(proposal) else {return}; do {try backup.save(growth); next.pendingStrategy=nil;try store.save(next); growth = next; proposal = "";status = "策略已更新，可回退"} catch {status = "更新失败：\(error.localizedDescription)"} }
     func discardProposal() {guard !busy else {return};proposal="";growth.pendingStrategy=nil;save()}
     func rollback() {guard !busy else {return};do {let old = try backup.load(); growth.strategy = old.strategy; growth.revision += 1; growth.journal.append("已回退策略");save();status = "已回退策略，记忆保留"} catch {status = "没有可用备份"} }
+    var reviewedPendingCount: Int {
+        growth.life.queue.filter {item in item.summary != nil && item.approved != true && growth.life.reviewLog.contains(where:{$0.itemID==item.id})}.count
+    }
+    func approveReviewedBatch() {
+        guard !busy else {return}
+        let ids=growth.life.queue.filter {item in item.summary != nil && item.approved != true && growth.life.reviewLog.contains(where:{$0.itemID==item.id})}.prefix(10).map(\.id)
+        var count=0
+        for id in ids {
+            if growth.approveStudy(id) {
+                growth.recordExperience(.knowledge,growth.life.queue.first(where:{$0.id==id})?.title ?? "知识收录")
+                count+=1
+            }
+        }
+        save();status="已收录 \(count) 份资料，保留原文及来源"
+    }
     func approveStudy(_ id: UUID) {guard !busy else {return}; if growth.approveStudy(id) {growth.recordExperience(.knowledge,growth.life.queue.first(where:{$0.id==id})?.title ?? "知识收录");save();status = "已批准知识收录"}}
     func revokeStudy(_ id: UUID) {guard !busy else {return};growth.revokeStudy(id);save();status = "已撤销知识收录"}
     func deleteStudy(_ ids: [UUID]) {guard !busy else {return};for id in ids {growth.deleteStudy(id)};save()}
@@ -529,6 +544,7 @@ struct Home: View {
     @State private var networkTopic = "人工智能"
     @State private var memoryQuery = ""
     @State private var confirmStarterPlan = false
+    @State private var confirmBatchApproval = false
     @State private var confirmRestore = false
     @State private var confirmClear = false
     @State private var confirmModelRemoval = false
@@ -570,6 +586,8 @@ struct Home: View {
                     Button("学习下一份资料"){Task{await mind.study()}}.disabled(!mind.ready || mind.busy || !mind.growth.life.canStudy() || !mind.growth.life.queue.contains(where:{$0.summary == nil}))
                     Button("自主提出学习问题"){Task{await mind.question()}}.disabled(!mind.ready || mind.busy)
                     Button("复核已学资料"){Task{await mind.reviewStudy()}}.disabled(!mind.ready || mind.busy || !mind.growth.life.queue.contains(where:{ item in item.summary != nil && !mind.growth.life.reviewLog.contains(where:{$0.itemID == item.id}) }))
+                    Button("批量收录已复核资料（\(min(10,mind.reviewedPendingCount))）"){confirmBatchApproval=true}.disabled(mind.busy || mind.reviewedPendingCount == 0)
+                    Text("批量收录需要你确认，AI复核不代表独立事实核验。").font(.caption)
                     ForEach(mind.growth.life.reviewLog.suffix(5),id:\.itemID){review in Text("AI自检：" + review.text).font(.caption)}
                     ForEach(mind.growth.life.questions.suffix(5).reversed(),id:\.self){Text($0).font(.caption)}
                     ForEach(mind.growth.life.queue){item in
@@ -686,6 +704,10 @@ struct Home: View {
         .task(id: "\(phase == .active)-\(mind.growth.life.foregroundAuto)") {if phase == .active && mind.growth.life.foregroundAuto {await mind.foregroundStudy()}}
         .confirmationDialog("启用公开知识联网学习？",isPresented:$confirmStarterPlan,titleVisibility:.visible) {
             Button("启用学习计划"){mind.startStarterPlan()}
+            Button("取消",role:.cancel){}
+        }
+        .confirmationDialog("收录最多10份已复核资料？",isPresented:$confirmBatchApproval,titleVisibility:.visible) {
+            Button("确认收录"){mind.approveReviewedBatch()}
             Button("取消",role:.cancel){}
         }
         .confirmationDialog("恢复会替换当前记忆和聊天",isPresented:$confirmRestore,titleVisibility:.visible) {
