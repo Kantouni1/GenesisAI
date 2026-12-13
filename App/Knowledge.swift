@@ -29,3 +29,31 @@ extension Growth {
         memories.removeAll {$0.id == id}
     }
 }
+
+
+extension Growth {
+    func relatedStudyItems(to item: StudyItem, limit: Int = 5) -> [StudyItem] {
+        let q=RecallIndex.terms(item.title+" "+item.material)
+        let ranked=life.queue.filter{$0.approved == true && $0.id != item.id}.compactMap {other -> (StudyItem,Int)? in
+            let overlap=q.intersection(RecallIndex.terms(other.title+" "+other.material)).filter{$0.count>1}
+            guard overlap.count>=2 else {return nil}
+            return (other,overlap.count)
+        }.sorted{a,b in a.1==b.1 ? a.0.created>b.0.created : a.1>b.1}
+        return ranked.prefix(max(0,limit)).map{$0.0}
+    }
+    func comparisonSources(for query: String) -> [StudyItem] {
+        var selected:[StudyItem]=[]
+        var sources=Set<String>()
+        let q=RecallIndex.terms(query)
+        guard !q.isEmpty else {return []}
+        let items=life.queue.filter{$0.approved==true}.map {item in
+            (item, q.intersection(RecallIndex.terms(item.title+" "+item.material)).reduce(0){$0+($1.count>1 ? 3:1)})
+        }.filter{$0.1>0}.sorted{$0.1>$1.1}
+        for (item,_) in items {
+            let source=item.source.components(separatedBy:" · ").first ?? item.source
+            if sources.insert(source).inserted {selected.append(item)}
+            if selected.count==3 {break}
+        }
+        return selected
+    }
+}
