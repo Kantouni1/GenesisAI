@@ -1,4 +1,4 @@
-# 初生 Genesis AI V1.0 — release acceptance
+# 知微 Zhiwei V1.0 — release acceptance
 
 Status: source development only. No build or device verification is claimed.
 The GitHub workflow must remain manual until release compilation is authorized.
@@ -6,6 +6,7 @@ The GitHub workflow must remain manual until release compilation is authorized.
 ## Release target
 - arm64 iOS 15.5, TrollStore installation, no paid API.
 - Official Qwen2.5 1.5B Q4_K_M plus 0.5B Q4_K_M fallback, both included in offline archive.
+- Display name 知微; existing bundle ID com.genesis.localmind and storage paths stay unchanged for upgrade compatibility.
 - Only one loaded model at a time. Preserve chat, approved knowledge and personality when switching.
 - Public reference learning is explicit opt-in, foreground only, bounded; no arbitrary website execution.
 - Personality/affect are simulations; knowledge retrieval and strategy revisions are not weight training.
@@ -27,7 +28,10 @@ The GitHub workflow must remain manual until release compilation is authorized.
 - Opt into starter learning plan; verify actual source, summary, review, user approval, and a subsequent knowledge lookup. Disable automatic tasks and check low-power/thermal behavior.
 - Confirm offline speech only if supported, deny mic/speech permission to test fallback.
 - Export private backup, restore with explicit confirmation, verify previous data copy and disabled automation.
-- Test memory search/delete, conversation clear, navigation and small-screen layout.
+- Test memory search/delete, conversation search, copy, reuse of user prompts, per-reply ratings, conversation clear, navigation and small-screen layout.
+- Verify the real SwiftUI core animations during work, static idle state, background/reduced-motion behavior, theme changes, app icon and upgraded display name.
+- Verify default-name migration, preservation of custom names, old message IDs, pending strategy persistence and 12-step daily foreground quota.
+- Confirm approved reference recall uses original source excerpts; batch approval requires explicit confirmation.
 - Verify no new automatic CI run on source push.
 
 ## Known limits
