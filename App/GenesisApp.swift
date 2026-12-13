@@ -264,6 +264,38 @@ import CryptoKit
         log("自检耗时 \(String(format:"%.1f",bot.lastDuration)) 秒")
         status=correct ? "本地算术自检通过（不代表整体智能水平）" : "自检未通过，请复制诊断日志"
     }
+    func evaluateCapabilities() async {
+        guard let bot, !busy else {return}
+        busy=true;cancelled=false;defer{busy=false;UserDefaults.standard.set(false,forKey:modelRiskKey)}
+        let cases: [(String,String)] = [
+            ("计算 7+5，只输出数字。","12"),
+            ("计算 18-9，只输出数字。","9"),
+            ("从句子「红色苹果，蓝色书包」提取书包颜色，只输出两个汉字。","蓝色"),
+            ("如果所有猫都是动物，小白是一只猫，那么小白是动物吗？只回答是或否。","是")
+        ]
+        let started=Date()
+        let testedModel=activeModel
+        let testedRevision=growth.revision
+        let context="回答策略（仅供参考）："+String(growth.strategy.prefix(160))
+        var passed=0
+        UserDefaults.standard.set(true,forKey:modelRiskKey)
+        for (i,item) in cases.enumerated() {
+            guard !cancelled,!Task.isCancelled else {status="评估已停止，未保存不完整分数";return}
+            status="正在评估 \(i+1)/\(cases.count)"
+            await bot.respond(to:item.0,context:context)
+            guard !cancelled,!Task.isCancelled else {status="评估已停止，未保存不完整分数";return}
+            let actual=bot.output.trimmingCharacters(in:.whitespacesAndNewlines)
+            let match=actual==item.1
+            if match {passed += 1}
+            log("固定测试 \(i+1)：\(match ? "通过" : "未通过")，返回码 \(bot.lastCode)")
+        }
+        growth.recordCheck(CapabilityCheck(model:testedModel,revision:testedRevision,passed:passed,total:cases.count,seconds:Date().timeIntervalSince(started)))
+        save();status="评估完成：\(passed)/\(cases.count)，仅代表本组固定题"
+    }
+    func rateReview(_ id: UUID, remembered: Bool) {
+        guard !busy else {return}
+        if growth.life.scheduleReview(id:id,remembered:remembered) {save();status="已保存下次复习日期"}
+    }
     func reflect() async {
         guard let bot, !busy else {return}; busy = true; cancelled = false; defer {busy = false}
         let recent = growth.messages.suffix(4).map {"\($0.role): \(String($0.text.prefix(200)))"}.joined(separator:"\n")
@@ -358,6 +390,7 @@ import CryptoKit
         }
         save();status = "已添加 \(count) 段资料，重复或超限内容未加入"
     }
+    func stopSpeech() {voice.stop()}
     func speak(_ text: String) {if !voice.speak(text) {status = "没有可用的中文系统语音"}}
     func setSpeaking(_ value: Bool) {growth.speakReplies = value;if !value {voice.stop()};save()}
     func stop() {cancelled = true;downloadTask?.cancel();bot?.stop();voice.stop()}
@@ -366,6 +399,7 @@ import CryptoKit
 struct Home: View {
     @Environment(\.scenePhase) private var phase
     @StateObject private var mind = Mind()
+    @StateObject private var voiceInput = VoiceInput()
     @State private var input = ""
     @State private var importer = false
     @State private var studyText = ""
@@ -376,7 +410,18 @@ struct Home: View {
             VStack(spacing:12) {
                 HStack { Image(systemName:"sparkles").font(.title); VStack(alignment:.leading) {Text(mind.growth.name).font(.title2.bold());Text(mind.status).font(.caption)};Spacer();if mind.busy {ProgressView();Button("停止"){mind.stop()}} }.padding()
                 ScrollView { LazyVStack(alignment:.leading,spacing:12) {ForEach(mind.growth.messages) {m in VStack(alignment:.leading) {Text(m.role).font(.caption).foregroundStyle(.secondary);Text(m.text).textSelection(.enabled);if m.role != "你" {Button {mind.speak(m.text)} label: {Label("朗读",systemImage:"speaker.wave.2")}.font(.caption)}}.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(.thinMaterial,in:RoundedRectangle(cornerRadius:16))}}.padding(.horizontal) }
-                HStack {TextField("与初生对话",text:$input).textFieldStyle(.roundedBorder);Button("发送"){let t=input;input="";Task{await mind.send(t)}}.buttonStyle(.borderedProminent).disabled(!mind.ready || mind.busy || input.isEmpty)}.padding()
+                HStack {
+                    TextField("与初生对话",text:$input).textFieldStyle(.roundedBorder)
+                    Button {
+                        if voiceInput.listening || voiceInput.preparing {voiceInput.stop()}
+                        else {mind.stopSpeech();Task{await voiceInput.start{input=$0}}}
+                    } label: {
+                        Image(systemName:voiceInput.listening ? "stop.circle.fill" : "mic.circle").font(.title2)
+                    }.disabled(mind.busy).accessibilityLabel(voiceInput.listening ? "停止录音" : "离线语音输入")
+                    Button("发送"){let t=input;input="";Task{await mind.send(t)}}.buttonStyle(.borderedProminent)
+                        .disabled(!mind.ready || mind.busy || input.isEmpty || voiceInput.listening || voiceInput.preparing)
+                }.padding()
+                if !voiceInput.status.isEmpty {Text(voiceInput.status).font(.caption).foregroundStyle(.secondary)}
                 HStack {Toggle("自动朗读回复",isOn:Binding(get:{mind.growth.speakReplies == true},set:{mind.setSpeaking($0)})).font(.caption);Button("停止"){mind.stop()}.font(.caption)}.padding(.horizontal)
                 if !mind.ready { VStack(spacing:8) {if mind.enhancedAvailable {Button("加载增强模型 1.5B"){mind.useEnhancedModel()}.disabled(mind.busy)};Button("加载轻量模型 0.5B"){mind.useBundledModel()}.buttonStyle(.borderedProminent).disabled(mind.busy);Button("直接下载官方模型（491 MB）"){mind.downloadOfficialModel()}.disabled(mind.busy);Button("导入本地模型"){importer=true}.disabled(mind.busy);Button("从初生文件夹导入"){mind.importFromDocuments()}.font(.caption);Text("若文件无法选中，请将 GGUF 复制到 我的 iPhone/初生").font(.caption).foregroundStyle(.secondary)}.padding(.bottom)}
             }.tabItem{Label("对话",systemImage:"bubble.left.and.bubble.right")}
@@ -457,6 +502,30 @@ struct Home: View {
                     Text("资料摘要先留在学习队列，经过原文自检并由你批准后才能用于知识检索。旧版未核实摘要也不再自动参与检索。").font(.caption)
                 }
                 Section("长期记忆 \(mind.growth.memories.count) 条") {Button("学习 TXT 文本"){importer=true}.disabled(mind.busy);Button("记住最近一条用户消息"){if let last=mind.growth.messages.last(where:{$0.role=="你"}){mind.growth.remember(last.text,source:"用户确认");mind.save()}};ForEach(mind.growth.memories.suffix(20).reversed()){m in VStack(alignment:.leading){Text(m.text).lineLimit(5);Text(m.source).font(.caption)}}.onDelete{indices in let ids=Array(mind.growth.memories.suffix(20).reversed()).enumerated().filter{indices.contains($0.offset)}.map{$0.element.id};for id in ids {mind.growth.deleteMemory(id)};mind.save()}}
+                Section("知识复习 · 手动核对") {
+                    if let item=mind.growth.life.dueReview() {
+                        Text(item.title).font(.headline)
+                        DisclosureGroup("查看原文与学习摘要") {
+                            Text(item.material).font(.caption).textSelection(.enabled)
+                            Text(item.summary ?? "").font(.caption)
+                            Text(item.source).font(.caption)
+                        }
+                        Button("已核对，下次延后"){mind.rateReview(item.id,remembered:true)}.disabled(mind.busy)
+                        Button("需要重新复习"){mind.rateReview(item.id,remembered:false)}.disabled(mind.busy)
+                        Text("间隔根据你的核对结果调整，不代表模型权重已经学习。").font(.caption)
+                    } else {Text("暂无到期的已收录资料")}
+                }
+                Section("能力评估") {
+                    Button("执行四项本地固定题"){Task{await mind.evaluateCapabilities()}}.disabled(!mind.ready || mind.busy)
+                    Text("按当前模型与策略版本记录真实结果、耗时。可在更新前后重复测试；少量题目不等于整体智力。").font(.caption)
+                    ForEach(Array(mind.growth.capabilityChecks.suffix(10).reversed())){check in
+                        VStack(alignment:.leading){
+                            Text("\(check.model) · 策略 \(check.revision) · \(check.passed)/\(check.total)")
+                            Text("\(String(format:"%.1f",check.seconds)) 秒").font(.caption)
+                            Text(check.date,style:.date).font(.caption)
+                        }
+                    }
+                }
                 Section("运行诊断") {
                     Button("运行本地算术自检"){Task{await mind.selfTest()}}.disabled(!mind.ready || mind.busy)
                     Text(mind.diagnosticText).font(.caption.monospaced()).textSelection(.enabled)
@@ -467,7 +536,7 @@ struct Home: View {
             }.navigationTitle("成长中心") }.navigationViewStyle(.stack).tabItem{Label("成长",systemImage:"brain.head.profile")}
         }.tint(.cyan).sheet(isPresented:$importer) { GenesisDocumentPicker(onPick:{url in importer=false; mind.acceptPickedFile(url)},onCancel:{importer=false}) }.task {mind.restoreModel()}
         .task(id: "\(phase == .active)-\(mind.growth.life.foregroundAuto)") {if phase == .active && mind.growth.life.foregroundAuto {await mind.foregroundStudy()}}
-        .onChange(of:phase){value in if value == .background {mind.stop();mind.save()}}
+        .onChange(of:phase){value in if value == .background {voiceInput.stop();mind.stop();mind.save()}}
     }
 }
 
