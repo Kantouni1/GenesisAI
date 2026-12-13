@@ -301,7 +301,7 @@ import PDFKit
         } catch {status="恢复失败：\(error.localizedDescription)"}
     }
     func clearConversation() {
-        guard !busy else {return}
+        guard !busy,!storageBlocked else {return}
         growth.messages=[];growth.messageRatings=nil;save();status="对话已清空，长期记忆保留"
     }
     func removeCustomModel() {
@@ -700,7 +700,7 @@ import PDFKit
     func stop() {cancelled = true;networkTask?.cancel();downloadTask?.cancel();bot?.stop();voice.stop()}
     func pauseAll() {growth.life.idleThinking=false;setAuto(false);setNetworkAuto(false);stop();status="已停止并关闭自动学习与主动思考"}
 }
-struct Home: View {
+@MainActor struct Home: View {
     @Environment(\.scenePhase) private var phase
     @StateObject private var mind = Mind()
     @StateObject private var voiceInput = VoiceInput()
@@ -888,8 +888,8 @@ struct Home: View {
                     }
                     Text("固定题对照仅供参考；不会自动采用候选策略。").font(.caption)
                 }
-                Section("能力评估") {
-                    Button("执行四项本地固定题"){Task{await mind.evaluateCapabilities()}}.disabled(!mind.ready || mind.busy)
+                Section("能力评估 · 八项固定题") {
+                    Button("执行八项本地固定题"){Task{await mind.evaluateCapabilities()}}.disabled(!mind.ready || mind.busy)
                     Text("按当前模型与策略版本记录真实结果、耗时。可在更新前后重复测试；少量题目不等于整体智力。").font(.caption)
                     ForEach(Array(mind.growth.capabilityChecks.suffix(10).reversed())){check in
                         VStack(alignment:.leading){
