@@ -83,7 +83,7 @@ struct Growth: Codable {
               messages.count <= 500, memories.count <= 1000, life.queue.count <= 100,
               life.topics.count <= 20, life.questions.count <= 30, life.reviewLog.count <= 100,
               profile.experiences.count <= 120, profile.notices.count <= 20, capabilityChecks.count <= 40,
-              journal.count <= 1000 else {return false}
+              journal.count <= 1000, (messageRatings?.count ?? 0) <= 500, (pendingStrategy?.count ?? 0) <= 500 else {return false}
         guard messages.allSatisfy({$0.role.count <= 120 && $0.text.count <= 20000}),
               memories.allSatisfy({$0.text.count <= 2000 && $0.source.count <= 500}),
               life.queue.allSatisfy({$0.material.count <= 2400 && $0.title.count <= 120 && $0.source.count <= 200 && ($0.summary?.count ?? 0) <= 1000 && (-1...4).contains($0.reviewStage ?? -1)}),
@@ -130,6 +130,17 @@ struct Growth: Codable {
     var life: LearningState { get { learning ?? LearningState() } set { learning = newValue } }
     var name = "知微"
     var brandMigration: Bool? = nil
+    var messageRatings: [UUID:Bool]? = nil
+    var pendingStrategy: String? = nil
+    mutating func rateMessage(_ id: UUID, positive: Bool) -> Bool {
+        guard messages.contains(where:{$0.id == id && $0.role != "你"}), messageRatings?[id] == nil else {return false}
+        var ratings=messageRatings ?? [:]
+        ratings[id]=positive
+        let retained=Set(messages.map(\.id))
+        messageRatings=ratings.filter{retained.contains($0.key)}
+        feedback(positive)
+        return true
+    }
     mutating func migrateBrand() {
         guard brandMigration != true else {return}
         if name == "初生" {
@@ -152,7 +163,7 @@ struct Growth: Codable {
         guard !t.isEmpty, !memories.contains(where: {$0.text == t && $0.source == source}) else { return }
         memories.append(Memory(text:t,source:source)); if memories.count > 1000 { memories.removeFirst() }
     }
-    mutating func append(_ role: String, _ text: String) { messages.append(Message(role:String(role.prefix(120)),text:String(text.prefix(20000)))); if messages.count > 500 { messages.removeFirst() } }
+    mutating func append(_ role: String, _ text: String) { messages.append(Message(role:String(role.prefix(120)),text:String(text.prefix(20000)))); if messages.count > 500 { let removed=messages.removeFirst();messageRatings?.removeValue(forKey:removed.id) } }
     func recall(_ query: String) -> [Memory] {
         RecallIndex.ranked(query, memories: memories.filter { !$0.source.hasPrefix("AI总结·待核实：") })
     }
