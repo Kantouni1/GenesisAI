@@ -76,3 +76,18 @@ oldK.removeValue(forKey:"speakReplies")
 var oldKL = oldK["learning"] as! [String:Any];var oldQ = oldKL["queue"] as! [[String:Any]];oldQ[0].removeValue(forKey:"approved");oldKL["queue"] = oldQ;oldK["learning"] = oldKL
 let kLegacy = try JSONDecoder().decode(Growth.self,from:JSONSerialization.data(withJSONObject:oldK));assert(kLegacy.speakReplies == nil && kLegacy.life.queue[0].approved == nil)
 print("PASS: review/approval gating, legacy unverified recall exclusion, provenance, revoke/delete consistency, voice preference and migration")
+
+var plan = LearningState()
+assert(plan.networkAuto == nil && plan.topics.isEmpty)
+assert(!plan.planTopic("  "))
+assert(!plan.planTopic("https://example.org"))
+assert(plan.planTopic("天文学"))
+assert(!plan.planTopic("天文学"))
+plan.networkAuto = true
+let restoredPlan = try JSONDecoder().decode(LearningState.self,from:JSONEncoder().encode(plan))
+assert(restoredPlan.topics == ["天文学"] && restoredPlan.networkAuto == true)
+plan.removeTopic("天文学");assert(plan.topics.isEmpty)
+for i in 0..<20 {assert(plan.planTopic("主题\(i)"))}
+assert(!plan.planTopic("额外主题"))
+assert(kLegacy.life.topics.isEmpty && kLegacy.life.networkAuto == nil)
+print("PASS: planned topic limits, deduplication, persistence, legacy migration, opt-in defaults")
