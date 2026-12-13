@@ -164,3 +164,28 @@ assert(reviewPlan.queue[0].reviewStage == 0)
 let reviewRound = try JSONDecoder().decode(LearningState.self,from:JSONEncoder().encode(reviewPlan))
 assert(reviewRound.queue[0].nextReview == reviewPlan.queue[0].nextReview)
 print("PASS: fixed-task evaluation history limits and migration, approved-only review scheduling and persistence")
+
+
+var backupSample = Growth()
+assert(backupSample.validateBackup())
+backupSample.life.foregroundAuto = true
+backupSample.life.networkAuto = true
+backupSample.life.idleThinking = true
+backupSample.remember("测试知识",source:"测试来源")
+let backupData = try JSONEncoder().encode(backupSample)
+var recoveredBackup = try JSONDecoder().decode(Growth.self,from:backupData)
+assert(recoveredBackup.validateBackup())
+recoveredBackup.prepareRestoredBackup()
+assert(!recoveredBackup.life.foregroundAuto && recoveredBackup.life.networkAuto == false && recoveredBackup.life.idleThinking == false)
+assert(recoveredBackup.memories.count == 1)
+var badBackup = recoveredBackup
+badBackup.confidence = 101
+assert(!badBackup.validateBackup())
+badBackup = recoveredBackup
+badBackup.life.plannedTopics = ["https://example.org"]
+assert(!badBackup.validateBackup())
+badBackup = recoveredBackup
+badBackup.messages = [Message(role:"你",text:"测试")]
+badBackup.messages.append(badBackup.messages[0])
+assert(!badBackup.validateBackup())
+print("PASS: backup validation, data preservation, duplicate ID rejection and restore automation shutdown")
