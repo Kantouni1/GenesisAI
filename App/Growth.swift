@@ -72,7 +72,48 @@ struct CapabilityCheck: Codable, Identifiable {
     var total: Int
     var seconds: Double
 }
+enum AnswerMode: String, Codable, CaseIterable {
+    case quick, balanced, detailed
+    var label: String {switch self {case .quick:return "简洁";case .balanced:return "均衡";case .detailed:return "详细"}}
+    var budget: Int32 {switch self {case .quick:return 128;case .balanced:return 256;case .detailed:return 384}}
+    var guidance: String {switch self {case .quick:return "简明直接回答。";case .balanced:return "清晰回答，必要时解释。";case .detailed:return "分步骤说明理由、依据与不确定性。"}}
+}
+struct MemorySuggestion: Codable, Identifiable {
+    var id=UUID()
+    var text: String
+    var date=Date()
+}
 struct Growth: Codable {
+    var answerModeData: AnswerMode? = nil
+    var answerMode: AnswerMode {get{answerModeData ?? .balanced} set{answerModeData=newValue}}
+    var suggestMemories: Bool? = nil
+    var memorySuggestionsData: [MemorySuggestion]? = nil
+    var memorySuggestions: [MemorySuggestion] {memorySuggestionsData ?? []}
+    mutating func suggestMemory(from text: String) {
+        guard suggestMemories == true else {return}
+        let t=text.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard (4...180).contains(t.count), ["我喜欢","我习惯","我偏好","请记住","以后请"].contains(where:{t.hasPrefix($0)}),
+            !["密码","卡密","验证码","身份证","银行卡","密钥","token","password","secret","@","http"].contains(where:{t.lowercased().contains($0)}),
+            !t.contains(where:{$0.isNumber}),
+            !memories.contains(where:{$0.text==t}),!memorySuggestions.contains(where:{$0.text==t}) else {return}
+        memorySuggestionsData=Array((memorySuggestions+[MemorySuggestion(text:t)]).suffix(20))
+    }
+    mutating func resolveMemorySuggestion(_ id: UUID, accept: Bool) -> Bool {
+        guard let item=memorySuggestions.first(where:{$0.id==id}) else {return false}
+        if accept {remember(item.text,source:"用户确认")}
+        memorySuggestionsData=memorySuggestions.filter{$0.id != id}
+        return true
+    }
+    func recentGrowthReport(days: Int, now: Date = Date()) -> String {
+        let n=min(30,max(1,days))
+        let start=Calendar.current.date(byAdding:.day,value:-(n-1),to:Calendar.current.startOfDay(for:now)) ?? now
+        let events=profile.experiences.filter{$0.date>=start && $0.date<=now}
+        let kinds:[ExperienceKind]=[.conversation,.study,.review,.knowledge,.positiveFeedback,.correction,.strategy,.question]
+        let counts=kinds.map {kind in "\(kind.label)：\(events.filter{$0.kind==kind}.count)"}.joined(separator:" · ")
+        let checks=capabilityChecks.filter{$0.date>=start && $0.date<=now}
+        let assessment=checks.last.map{"最近一次固定题：\($0.model)，\($0.passed)/\($0.total)，策略\($0.revision)"} ?? "期间未记录能力测试"
+        return "最近\(n)个自然日（仅统计保留的最近120条经历）\n"+counts+"\n"+assessment
+    }
     func validateBackup() -> Bool {
         let values = [curiosity,warmth,confidence,life.affect.valence,life.affect.energy,life.affect.curiosity,life.affect.tension,profile.patience,profile.carefulness]
         guard values.allSatisfy({(0...100).contains($0)}),
@@ -83,7 +124,7 @@ struct Growth: Codable {
               messages.count <= 500, memories.count <= 1000, life.queue.count <= 100,
               life.topics.count <= 20, life.failedTopics.count <= 20, life.questions.count <= 30, life.reviewLog.count <= 100,
               profile.experiences.count <= 120, profile.notices.count <= 20, capabilityChecks.count <= 40,
-              journal.count <= 1000, (messageRatings?.count ?? 0) <= 500, (pendingStrategy?.count ?? 0) <= 500 else {return false}
+              journal.count <= 1000, memorySuggestions.count <= 20, memorySuggestions.allSatisfy({$0.text.count <= 180}), (messageRatings?.count ?? 0) <= 500, (pendingStrategy?.count ?? 0) <= 500 else {return false}
         guard messages.allSatisfy({$0.role.count <= 120 && $0.text.count <= 20000}),
               memories.allSatisfy({$0.text.count <= 2000 && $0.source.count <= 500}),
               life.queue.allSatisfy({$0.material.count <= 2400 && $0.title.count <= 120 && $0.source.count <= 200 && ($0.summary?.count ?? 0) <= 1000 && (-1...4).contains($0.reviewStage ?? -1)}),
@@ -99,6 +140,7 @@ struct Growth: Codable {
         life.foregroundAuto=false
         life.networkAuto=false
         life.idleThinking=false
+        suggestMemories=false
         initializeProfile()
         migrateBrand()
     }
