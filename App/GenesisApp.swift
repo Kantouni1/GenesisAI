@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 
 @main struct GenesisApp: App { var body: some Scene { WindowGroup { Home() } } }
 
@@ -38,6 +39,23 @@ import UniformTypeIdentifiers
             if FileManager.default.fileExists(atPath:model.path) { _ = try FileManager.default.replaceItemAt(model,withItemAt:temp) } else {try FileManager.default.moveItem(at:temp,to:model)}
             load()
         } catch {status = "导入失败：\(error.localizedDescription)"}
+    }
+    func importFromDocuments() {
+        guard !busy else {return}
+        do {
+            let docs = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+            let files = try FileManager.default.contentsOfDirectory(at:docs,includingPropertiesForKeys:[.isRegularFileKey],options:[.skipsHiddenFiles]).filter { $0.pathExtension.lowercased() == "gguf" }
+            guard files.count == 1, let file = files.first else {
+                status = files.isEmpty ? "请在文件 App 将 GGUF 复制到 我的 iPhone/初生" : "请在初生文件夹仅保留一个 GGUF 文件"
+                return
+            }
+            importModel(file)
+        } catch {status = "读取本地文件夹失败：\(error.localizedDescription)"}
+    }
+    func acceptPickedFile(_ url: URL) {
+        if url.pathExtension.lowercased() == "gguf" {importModel(url)}
+        else if url.pathExtension.lowercased() == "txt" {learnFile(url)}
+        else {status = "请选择 GGUF 模型或 TXT 文本"}
     }
     func learnFile(_ url: URL) {
         guard !busy else {return}
@@ -138,7 +156,6 @@ struct Home: View {
     @StateObject private var mind = Mind()
     @State private var input = ""
     @State private var importer = false
-    @State private var importingModel = true
     @State private var studyText = ""
     @State private var studyTitle = ""
     var body: some View {
@@ -148,7 +165,7 @@ struct Home: View {
                 ScrollView { LazyVStack(alignment:.leading,spacing:12) {ForEach(mind.growth.messages) {m in VStack(alignment:.leading) {Text(m.role).font(.caption).foregroundStyle(.secondary);Text(m.text).textSelection(.enabled);if m.role != "你" {Button {mind.speak(m.text)} label: {Label("朗读",systemImage:"speaker.wave.2")}.font(.caption)}}.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(.thinMaterial,in:RoundedRectangle(cornerRadius:16))}}.padding(.horizontal) }
                 HStack {TextField("与初生对话",text:$input).textFieldStyle(.roundedBorder);Button("发送"){let t=input;input="";Task{await mind.send(t)}}.buttonStyle(.borderedProminent).disabled(!mind.ready || mind.busy || input.isEmpty)}.padding()
                 HStack {Toggle("自动朗读回复",isOn:Binding(get:{mind.growth.speakReplies == true},set:{mind.setSpeaking($0)})).font(.caption);Button("停止"){mind.stop()}.font(.caption)}.padding(.horizontal)
-                if !mind.ready {Button("导入本地模型"){importingModel=true;importer=true}.padding(.bottom)}
+                if !mind.ready { VStack(spacing:8) {Button("导入本地模型"){importer=true};Button("从初生文件夹导入"){mind.importFromDocuments()}.font(.caption);Text("若文件无法选中，请将 GGUF 复制到 我的 iPhone/初生").font(.caption).foregroundStyle(.secondary)}.padding(.bottom)}
             }.tabItem{Label("对话",systemImage:"bubble.left.and.bubble.right")}
             NavigationView { List {
                 Section("模拟情绪") {
@@ -189,11 +206,33 @@ struct Home: View {
                     Button("加入学习队列"){mind.addText(studyText,title:studyTitle.isEmpty ? "用户提供资料" : studyTitle);studyText=""}.disabled(mind.busy || studyText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || studyText.count > 6000)
                     Text("资料摘要先留在学习队列，经过原文自检并由你批准后才能用于知识检索。旧版未核实摘要也不再自动参与检索。").font(.caption)
                 }
-                Section("长期记忆 \(mind.growth.memories.count) 条") {Button("学习 TXT 文本"){importingModel=false;importer=true}.disabled(mind.busy);Button("记住最近一条用户消息"){if let last=mind.growth.messages.last(where:{$0.role=="你"}){mind.growth.remember(last.text,source:"用户确认");mind.save()}};ForEach(mind.growth.memories.suffix(20).reversed()){m in VStack(alignment:.leading){Text(m.text).lineLimit(5);Text(m.source).font(.caption)}}.onDelete{indices in let ids=Array(mind.growth.memories.suffix(20).reversed()).enumerated().filter{indices.contains($0.offset)}.map{$0.element.id};for id in ids {mind.growth.deleteMemory(id)};mind.save()}}
-                Section("本地模型") {Button("导入 / 替换 GGUF"){importingModel=true;importer=true}.disabled(mind.busy);Link("获取 Qwen2.5 0.5B Instruct 模型",destination:URL(string:"https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF")!);Text("无需 API 密钥；模型下载需要网络。")}
+                Section("长期记忆 \(mind.growth.memories.count) 条") {Button("学习 TXT 文本"){importer=true}.disabled(mind.busy);Button("记住最近一条用户消息"){if let last=mind.growth.messages.last(where:{$0.role=="你"}){mind.growth.remember(last.text,source:"用户确认");mind.save()}};ForEach(mind.growth.memories.suffix(20).reversed()){m in VStack(alignment:.leading){Text(m.text).lineLimit(5);Text(m.source).font(.caption)}}.onDelete{indices in let ids=Array(mind.growth.memories.suffix(20).reversed()).enumerated().filter{indices.contains($0.offset)}.map{$0.element.id};for id in ids {mind.growth.deleteMemory(id)};mind.save()}}
+                Section("本地模型") {Button("导入 / 替换 GGUF"){importer=true}.disabled(mind.busy);Button("从初生文件夹导入"){mind.importFromDocuments()}.disabled(mind.busy);Link("获取 Qwen2.5 0.5B Instruct 模型",destination:URL(string:"https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF")!);Text("无需 API 密钥；模型下载需要网络。")}
             }.navigationTitle("成长中心") }.navigationViewStyle(.stack).tabItem{Label("成长",systemImage:"brain.head.profile")}
-        }.tint(.cyan).fileImporter(isPresented:$importer,allowedContentTypes:importingModel ? [.data,.item] : [.plainText]){result in if case .success(let url)=result {if importingModel {mind.importModel(url)}else{mind.learnFile(url)}}}.task {mind.restoreModel()}
+        }.tint(.cyan).sheet(isPresented:$importer) { GenesisDocumentPicker(onPick:{url in importer=false; mind.acceptPickedFile(url)},onCancel:{importer=false}) }.task {mind.restoreModel()}
         .task(id: "\(phase == .active)-\(mind.growth.life.foregroundAuto)") {if phase == .active && mind.growth.life.foregroundAuto {await mind.foregroundStudy()}}
         .onChange(of:phase){value in if value != .active {mind.stop();mind.save()}}
+    }
+}
+
+
+struct GenesisDocumentPicker: UIViewControllerRepresentable {
+    let onPick: (URL) -> Void
+    let onCancel: () -> Void
+    func makeCoordinator() -> Coordinator {Coordinator(parent:self)}
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes:[.item],asCopy:false)
+        picker.allowsMultipleSelection = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let parent: GenesisDocumentPicker
+        init(parent: GenesisDocumentPicker) {self.parent = parent}
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            if let url = urls.first {parent.onPick(url)} else {parent.onCancel()}
+        }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {parent.onCancel()}
     }
 }
