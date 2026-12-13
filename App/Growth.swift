@@ -100,6 +100,7 @@ struct Growth: Codable {
         life.networkAuto=false
         life.idleThinking=false
         initializeProfile()
+        migrateBrand()
     }
     var capabilityHistory: [CapabilityCheck]? = nil
     var capabilityChecks: [CapabilityCheck] { capabilityHistory ?? [] }
@@ -127,7 +128,16 @@ struct Growth: Codable {
     }
     var learning: LearningState? = nil
     var life: LearningState { get { learning ?? LearningState() } set { learning = newValue } }
-    var name = "初生"
+    var name = "知微"
+    var brandMigration: Bool? = nil
+    mutating func migrateBrand() {
+        guard brandMigration != true else {return}
+        if name == "初生" {
+            name = "知微"
+            for i in messages.indices where messages[i].role == "初生" {messages[i].role = "知微"}
+        }
+        brandMigration = true
+    }
     var curiosity = 60
     var warmth = 60
     var confidence = 50
