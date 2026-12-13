@@ -1,0 +1,5 @@
+.build/
+Vendor/
+GenesisAI.xcodeproj/
+dist/
+*.gguf

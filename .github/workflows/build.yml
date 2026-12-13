@@ -1,0 +1,28 @@
+name: Build Genesis iOS 15.5
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          command -v cmake || brew install cmake
+          command -v xcodegen || brew install xcodegen
+      - name: Test core logic
+        run: |
+          swiftc App/Growth.swift App/Learning.swift App/Recall.swift App/Knowledge.swift Tests/main.swift -o /tmp/genesis-test
+          /tmp/genesis-test
+      - name: Build unsigned IPA
+        run: bash build-ipa.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GenesisAI-iOS15.5-unsigned
+          path: dist/
+          if-no-files-found: error

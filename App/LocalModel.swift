@@ -1,0 +1,27 @@
+import Foundation
+
+final class LocalModel {
+    private let handle: UnsafeMutableRawPointer
+    private let worker = DispatchQueue(label: "genesis.inference", qos: .userInitiated)
+    var systemPrompt = ""
+    private(set) var output = ""
+    init?(from url: URL) {
+        guard let ptr = url.path.withCString({ genesis_load($0) }) else { return nil }
+        handle = ptr
+    }
+    deinit { genesis_destroy(handle) }
+    func stop() { genesis_stop(handle) }
+    @MainActor func respond(to input: String) async {
+        output = ""
+        func clean(_ s: String) -> String { s.replacingOccurrences(of:"<|",with:"‹|") }
+        let prompt = "<|im_start|>system\n\(clean(systemPrompt))<|im_end|>\n<|im_start|>user\n\(clean(input))<|im_end|>\n<|im_start|>assistant\n"
+        output = await withCheckedContinuation { continuation in
+            worker.async { [self] in
+                var bytes = [CChar](repeating:0,count:16384)
+                let n = prompt.withCString { p in bytes.withUnsafeMutableBufferPointer { b in genesis_generate(handle,p,b.baseAddress,b.count) } }
+                let result = n > 0 ? String(decoding:bytes.prefix(Int(n)).map{UInt8(bitPattern:$0)},as:UTF8.self) : ""
+                continuation.resume(returning:result)
+            }
+        }
+    }
+}

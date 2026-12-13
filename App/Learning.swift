@@ -1,0 +1,66 @@
+import Foundation
+
+struct Affect: Codable, Equatable {
+    var valence = 50
+    var energy = 65
+    var curiosity = 60
+    var label: String { energy < 25 ? "疲倦（模拟）" : valence < 35 ? "低落（模拟）" : valence > 70 ? "愉快（模拟）" : curiosity > 75 ? "好奇（模拟）" : "平静（模拟）" }
+    mutating func feedback(_ positive: Bool) {
+        valence = Self.bound(valence + (positive ? 8 : -8))
+        energy = Self.bound(energy + (positive ? 2 : -2))
+    }
+    mutating func studied() { energy = Self.bound(energy - 3); curiosity = Self.bound(curiosity + 2) }
+    mutating func rest() { energy = Self.bound(energy + 15); valence += (50-valence)/4 }
+    static func bound(_ n: Int) -> Int { min(100,max(0,n)) }
+}
+struct StudyItem: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var title: String
+    var material: String
+    var source: String
+    var summary: String? = nil
+    var approved: Bool? = nil
+    var created = Date()
+}
+struct LearningState: Codable, Equatable {
+    var reviews: [StudyReview]? = nil
+    var reviewLog: [StudyReview] { reviews ?? [] }
+    var affect = Affect()
+    var queue: [StudyItem] = []
+    var sessions = 0
+    var foregroundAuto = false
+    var dailyCount = 0
+    var day = ""
+    var lastStudy: Date? = nil
+    var questions: [String] = []
+    static let dailyLimit = 6
+    static func dayKey(_ date: Date) -> String {
+        let c = Calendar.current.dateComponents([.year,.month,.day],from:date)
+        return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
+    }
+    func canStudy(at now: Date = Date()) -> Bool {
+        (day != Self.dayKey(now) || dailyCount < Self.dailyLimit) && (lastStudy.map { now.timeIntervalSince($0) >= 0 } ?? true)
+    }
+    mutating func enqueue(title: String, material: String, source: String) -> Bool {
+        let t = String(title.trimmingCharacters(in:.whitespacesAndNewlines).prefix(120))
+        let m = String(material.trimmingCharacters(in:.whitespacesAndNewlines).prefix(2400))
+        guard !t.isEmpty, !m.isEmpty, queue.count < 100, !queue.contains(where:{$0.material == m && $0.source == source}) else { return false }
+        queue.append(StudyItem(title:t,material:m,source:String(source.prefix(200)))); return true
+    }
+    mutating func complete(id: UUID, summary: String, at now: Date = Date()) -> Bool {
+        let s = String(summary.trimmingCharacters(in:.whitespacesAndNewlines).prefix(1000))
+        guard canStudy(at:now), !s.isEmpty, s != "...", let i = queue.firstIndex(where:{$0.id == id && $0.summary == nil}) else {return false}
+        let d = Self.dayKey(now); if day != d {day=d;dailyCount=0}
+        queue[i].summary=s; queue[i].approved = false; sessions += 1; dailyCount += 1; lastStudy=now; affect.studied(); return true
+    }
+    mutating func addReview(id: UUID, text: String) -> Bool {
+        let t = String(text.trimmingCharacters(in:.whitespacesAndNewlines).prefix(800))
+        guard !t.isEmpty, t != "...", queue.contains(where: {$0.id == id && $0.summary != nil}), !reviewLog.contains(where: {$0.itemID == id}) else { return false }
+        var log = reviewLog; log.append(StudyReview(itemID:id,text:t)); reviews = Array(log.suffix(100)); return true
+    }
+    mutating func addQuestion(_ question: String) {
+        let q = String(question.trimmingCharacters(in:.whitespacesAndNewlines).prefix(250))
+        guard !q.isEmpty, !questions.contains(q) else {return}
+        questions.append(q); if questions.count > 30 {questions.removeFirst()}
+    }
+}
