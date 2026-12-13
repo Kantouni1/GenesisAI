@@ -1,6 +1,13 @@
 name: Build Genesis iOS 15.5
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'Tools/zhiwei-icon.png'
+concurrency:
+  group: zhiwei-release-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -40,6 +47,16 @@ jobs:
           /tmp/genesis-test
       - name: Build unsigned IPA
         run: bash build-ipa.sh
+      - name: Verify executable and bundle metadata
+        run: |
+          set -euo pipefail
+          app=.build/app/Build/Products/Release-iphoneos/GenesisAI.app
+          xcrun lipo -verify_arch arm64 "$app/GenesisAI"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.genesis.localmind
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" = 知微
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = 1.0.0
+          test "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")" = 15.5
+          unzip -tq dist/GenesisAI-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: GenesisAI-iOS15.5-unsigned
