@@ -84,6 +84,12 @@ struct MemorySuggestion: Codable, Identifiable {
     var date=Date()
 }
 struct Growth: Codable {
+    var notesData: [LocalNote]? = nil
+    var notes: [LocalNote] {notesData ?? []}
+    var tasksData: [LocalTask]? = nil
+    var tasks: [LocalTask] {tasksData ?? []}
+    var trialsData: [StrategyTrial]? = nil
+    var trials: [StrategyTrial] {trialsData ?? []}
     var answerModeData: AnswerMode? = nil
     var answerMode: AnswerMode {get{answerModeData ?? .balanced} set{answerModeData=newValue}}
     var suggestMemories: Bool? = nil
@@ -124,8 +130,9 @@ struct Growth: Codable {
               messages.count <= 500, memories.count <= 1000, life.queue.count <= 100,
               life.topics.count <= 20, life.failedTopics.count <= 20, life.questions.count <= 30, life.reviewLog.count <= 100,
               profile.experiences.count <= 120, profile.notices.count <= 20, capabilityChecks.count <= 40,
-              journal.count <= 1000, memorySuggestions.count <= 20, memorySuggestions.allSatisfy({$0.text.count <= 180}), (messageRatings?.count ?? 0) <= 500, (pendingStrategy?.count ?? 0) <= 500 else {return false}
-        guard messages.allSatisfy({$0.role.count <= 120 && $0.text.count <= 20000}),
+              journal.count <= 1000, notes.count <= 100, tasks.count <= 100, trials.count <= 20, memorySuggestions.count <= 20, memorySuggestions.allSatisfy({$0.text.count <= 180}), (messageRatings?.count ?? 0) <= 500, (pendingStrategy?.count ?? 0) <= 500 else {return false}
+        guard notes.allSatisfy({$0.text.count <= 2000}), tasks.allSatisfy({$0.title.count <= 160}), trials.allSatisfy({$0.candidate.count <= 500 && $0.total > 0 && (0...$0.total).contains($0.baseline) && (0...$0.total).contains($0.proposed)}), Set(notes.map(\.id)).count == notes.count, Set(tasks.map(\.id)).count == tasks.count,
+              messages.allSatisfy({$0.role.count <= 120 && $0.text.count <= 20000}),
               memories.allSatisfy({$0.text.count <= 2000 && $0.source.count <= 500}),
               life.queue.allSatisfy({$0.material.count <= 2400 && $0.title.count <= 120 && $0.source.count <= 200 && ($0.summary?.count ?? 0) <= 1000 && (-1...4).contains($0.reviewStage ?? -1)}),
               (life.topics+life.failedTopics).allSatisfy({!$0.isEmpty && $0.count <= 60 && !$0.contains("://") && !$0.contains("@")}),
