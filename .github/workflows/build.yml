@@ -6,8 +6,19 @@ on:
 permissions:
   contents: read
 jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify source and shell scripts
+        run: |
+          bash -n build-engine.sh build-ipa.sh
+          test -f App/GenesisApp.swift
+          test -f Engine/Bridge.cpp
+          test -f project.yml
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
