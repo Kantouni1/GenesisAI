@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 import CryptoKit
+import PDFKit
 
 @main struct GenesisApp: App { var body: some Scene { WindowGroup { Home() } } }
 
@@ -14,6 +15,10 @@ import CryptoKit
     private var currentModelURL: URL?
     private let modelRiskKey = "genesis.model.operation.incomplete"
     private let preferLightKey = "genesis.model.preferLight"
+    private let customModelKey = "genesis.model.preferCustom"
+    private var documents: URL { FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0] }
+    private var dataBackup: URL { documents.appendingPathComponent("Genesis-backup.json") }
+    @Published var pendingRestore = false
     @Published var proposal = ""
     @Published var diagnostics: [String] = []
     private func log(_ text: String) { diagnostics.append("\(DateFormatter.localizedString(from:Date(),dateStyle:.none,timeStyle:.medium)) \(text)"); if diagnostics.count > 30 {diagnostics.removeFirst(diagnostics.count-30)} }
@@ -37,11 +42,13 @@ import CryptoKit
         if prefs.bool(forKey:modelRiskKey) {
             prefs.set(false,forKey:modelRiskKey)
             prefs.set(true,forKey:preferLightKey)
+            prefs.set(false,forKey:customModelKey)
             log("检测到上次模型操作未正常结束，尝试轻量模型")
             if let bundledModel {load(url:bundledModel);return}
             status = "上次模型操作未正常结束，请手动选择模型"
             return
         }
+        if prefs.bool(forKey:customModelKey), FileManager.default.fileExists(atPath:model.path) {load();return}
         if !prefs.bool(forKey:preferLightKey), let enhancedModel,
            ProcessInfo.processInfo.physicalMemory >= 2_700_000_000,
            !ProcessInfo.processInfo.isLowPowerModeEnabled {
@@ -73,6 +80,7 @@ import CryptoKit
                 status = "模型加载失败：请检查可用内存或模型格式";log(status)
                 if let bundledModel, target != bundledModel {
                     prefs.set(true,forKey:preferLightKey)
+                    prefs.set(false,forKey:customModelKey)
                     log("尝试回退到 0.5B")
                     load(url:bundledModel)
                 }
@@ -81,12 +89,14 @@ import CryptoKit
     }
     func useBundledModel() {
         guard !busy, let bundledModel else {status = "此安装包未内置轻量模型";return}
+        UserDefaults.standard.set(false,forKey:customModelKey)
         UserDefaults.standard.set(true,forKey:preferLightKey)
         load(url:bundledModel)
     }
     func useEnhancedModel() {
         guard !busy, let enhancedModel else {status = "此安装包未内置增强模型";return}
         guard ProcessInfo.processInfo.physicalMemory >= 2_700_000_000 else {status="设备物理内存不足以尝试增强模式";return}
+        UserDefaults.standard.set(false,forKey:customModelKey)
         UserDefaults.standard.set(false,forKey:preferLightKey)
         load(url:enhancedModel)
     }
@@ -124,7 +134,7 @@ import CryptoKit
                 guard digest == "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db" else {throw NSError(domain:"GenesisModel",code:1,userInfo:[NSLocalizedDescriptionKey:"模型 SHA256 校验不一致"])}
                 if FileManager.default.fileExists(atPath:model.path) {_ = try FileManager.default.replaceItemAt(model,withItemAt:candidate)}
                 else {try FileManager.default.moveItem(at:candidate,to:model)}
-                busy = false; load()
+                busy = false; UserDefaults.standard.set(true,forKey:customModelKey); load()
             } catch {busy = false; status = cancelled ? "已取消下载" : "下载失败：\(error.localizedDescription)"}
         }
     }
@@ -139,6 +149,7 @@ import CryptoKit
             if FileManager.default.fileExists(atPath:temp.path) {try FileManager.default.removeItem(at:temp)}
             try FileManager.default.copyItem(at:url,to:temp)
             if FileManager.default.fileExists(atPath:model.path) { _ = try FileManager.default.replaceItemAt(model,withItemAt:temp) } else {try FileManager.default.moveItem(at:temp,to:model)}
+            UserDefaults.standard.set(true,forKey:customModelKey)
             load()
         } catch {status = "导入失败：\(error.localizedDescription)"}
     }
@@ -155,22 +166,98 @@ import CryptoKit
         } catch {status = "读取本地文件夹失败：\(error.localizedDescription)"}
     }
     func acceptPickedFile(_ url: URL) {
-        if url.pathExtension.lowercased() == "gguf" {importModel(url)}
-        else if url.pathExtension.lowercased() == "txt" {learnFile(url)}
-        else {status = "请选择 GGUF 模型或 TXT 文本"}
+        switch url.pathExtension.lowercased() {
+        case "gguf": importModel(url)
+        case "txt","md","pdf","rtf": learnFile(url)
+        default: status="支持 GGUF、PDF、TXT、MD、RTF；备份请通过设置恢复"
+        }
     }
     func learnFile(_ url: URL) {
         guard !busy else {return}
-        let scoped = url.startAccessingSecurityScopedResource(); defer {if scoped {url.stopAccessingSecurityScopedResource()}}
+        busy=true;cancelled=false;status="正在读取本地文档"
+        Task {
+            do {
+                let pieces = try await Task.detached(priority:.utility) { () throws -> [(String,String)] in
+                    let scoped=url.startAccessingSecurityScopedResource()
+                    defer {if scoped {url.stopAccessingSecurityScopedResource()}}
+                    let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+                    let ext=url.pathExtension.lowercased()
+                    let limit=ext=="pdf" ? 20_000_000 : 1_000_000
+                    guard size>0,size<=limit else {throw NSError(domain:"GenesisDocument",code:1,userInfo:[NSLocalizedDescriptionKey:"文件为空或过大：PDF限20MB，文本限1MB"])}
+                    var result:[(String,String)]=[]
+                    func split(_ value:String,_ label:String) {
+                        let content=String(value.prefix(24000)).trimmingCharacters(in:.whitespacesAndNewlines)
+                        var remaining=content[...];var i=1
+                        while !remaining.isEmpty && result.count<40 {
+                            let chunk=remaining.prefix(600)
+                            result.append((label+" · "+String(i),String(chunk)))
+                            remaining=remaining.dropFirst(chunk.count);i+=1
+                        }
+                    }
+                    if ext=="pdf" {
+                        guard let pdf=PDFDocument(url:url),!pdf.isLocked else {throw NSError(domain:"GenesisDocument",code:2,userInfo:[NSLocalizedDescriptionKey:"无法读取或文档受密码保护"])}
+                        for p in 0..<min(pdf.pageCount,40) {
+                            if result.count>=40 {break}
+                            if let text=pdf.page(at:p)?.string,!text.isEmpty {split(text,"第\(p+1)页")}
+                        }
+                    } else if ext=="rtf" {
+                        let data=try Data(contentsOf:url)
+                        let text=try NSAttributedString(data:data,options:[.documentType:NSAttributedString.DocumentType.rtf],documentAttributes:nil)
+                        split(text.string,"文本")
+                    } else {
+                        let text=try String(contentsOf:url,encoding:.utf8)
+                        split(text,"文本")
+                    }
+                    return result
+                }.value
+                guard !cancelled else {busy=false;status="已停止读取";return}
+                guard !pieces.isEmpty else {busy=false;status="未提取到文字；扫描版PDF暂不支持OCR";return}
+                var added=0
+                for (label,material) in pieces {
+                    if growth.life.enqueue(title:"\(url.lastPathComponent) · \(label)",material:material,source:"\(url.lastPathComponent) · \(label)") {added+=1}
+                }
+                save();busy=false
+                status="已加入 \(added)/\(pieces.count) 段；单次最多40段、PDF前40页，重复或超限内容未加入"
+            } catch {busy=false;status="读取失败：\(error.localizedDescription)"}
+        }
+    }
+    func exportBackup() {
+        guard !busy else {return}
         do {
-            let size = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
-            guard size <= 256_000 else {status = "文本过大，请拆分至256KB以内";return}
-            let text = try String(contentsOf:url,encoding:.utf8)
-            for part in stride(from:0,to:min(text.count,24000),by:600) {
-                _ = growth.life.enqueue(title: "\(url.lastPathComponent) · \(part/600+1)", material: String(text.dropFirst(part).prefix(600)), source: url.lastPathComponent)
-            }
-            save(); status = "资料已加入学习队列，等待本地模型总结"
-        } catch {status = "学习失败：\(error.localizedDescription)"}
+            try GrowthStore(url:dataBackup).save(growth)
+            status="备份已保存至 文件 / 我的 iPhone / 初生 / Genesis-backup.json（含私人对话，请妥善保存）"
+        } catch {status="备份失败："+error.localizedDescription}
+    }
+    func restoreBackup() {
+        guard !busy else {return}
+        do {
+            let size=try dataBackup.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+            guard size>0,size<=12_000_000 else {throw NSError(domain:"GenesisBackup",code:1,userInfo:[NSLocalizedDescriptionKey:"备份大小无效"])}
+            var restored=try GrowthStore(url:dataBackup).load()
+            guard restored.messages.count<=500,restored.memories.count<=1000,restored.life.queue.count<=100,restored.life.topics.count<=20 else {throw NSError(domain:"GenesisBackup",code:2,userInfo:[NSLocalizedDescriptionKey:"备份超出数据限制"])}
+            restored.life.foregroundAuto=false;restored.life.networkAuto=false;restored.life.idleThinking=false
+            restored.initializeProfile()
+            try GrowthStore(url:documents.appendingPathComponent("Genesis-before-restore.json")).save(growth)
+            try store.save(restored)
+            growth=restored;proposal=""
+            status="备份恢复成功；恢复前的数据已另存，自动任务保持关闭"
+        } catch {status="恢复失败：\(error.localizedDescription)"}
+    }
+    func clearConversation() {
+        guard !busy else {return}
+        growth.messages=[];save();status="对话已清空，长期记忆保留"
+    }
+    func removeCustomModel() {
+        guard !busy,currentModelURL != model else {status="请先切换到内置模型";return}
+        do {
+            if FileManager.default.fileExists(atPath:model.path) {try FileManager.default.removeItem(at:model)}
+            UserDefaults.standard.set(false,forKey:customModelKey)
+            status="已删除额外导入的模型，内置模型不受影响"
+        } catch {status="删除失败：\(error.localizedDescription)"}
+    }
+    func useCustomModel() {
+        guard !busy,FileManager.default.fileExists(atPath:model.path) else {status="没有额外导入的模型";return}
+        UserDefaults.standard.set(true,forKey:customModelKey);load()
     }
     private struct WikiResponse: Decodable {
         struct Query: Decodable {
@@ -405,6 +492,9 @@ struct Home: View {
     @State private var studyText = ""
     @State private var studyTitle = ""
     @State private var networkTopic = "人工智能"
+    @State private var confirmRestore = false
+    @State private var confirmClear = false
+    @State private var confirmModelRemoval = false
     var body: some View {
         TabView {
             VStack(spacing:12) {
@@ -496,12 +586,14 @@ struct Home: View {
                 Section("人格 · 模拟状态") {TextField("名字",text:$mind.growth.name).onSubmit{mind.save()};Text("好奇心 \(mind.growth.curiosity) / 100");Text("温和度 \(mind.growth.warmth) / 100");Text("信心 \(mind.growth.confidence) / 100");Text("成长版本 \(mind.growth.revision)");Text(mind.growth.strategy);HStack{Button("有帮助"){mind.growth.feedback(true);mind.save()};Button("需要改进"){mind.growth.feedback(false);mind.save()}}.buttonStyle(.borderless)}
                 Section("反思与更新") {Button("反思最近对话"){Task{await mind.reflect()}}.disabled(!mind.ready || mind.busy);if !mind.proposal.isEmpty {Text(mind.proposal);Button("确认更新"){mind.accept()};Button("舍弃"){mind.proposal=""}};Button("回退策略"){mind.rollback()};ForEach(Array(mind.growth.journal.suffix(10).enumerated()),id:\.offset){item in Text(item.element).font(.caption)}}
                 Section("添加学习资料") {
+                    Button("从文件导入学习资料"){importer=true}.disabled(mind.busy)
+                    Text("PDF支持文字层，暂不支持扫描件识别；每次最多导入40段。").font(.caption)
                     TextField("资料标题 / 来源",text:$studyTitle)
                     TextEditor(text:$studyText).frame(minHeight:90)
                     Button("加入学习队列"){mind.addText(studyText,title:studyTitle.isEmpty ? "用户提供资料" : studyTitle);studyText=""}.disabled(mind.busy || studyText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || studyText.count > 6000)
                     Text("资料摘要先留在学习队列，经过原文自检并由你批准后才能用于知识检索。旧版未核实摘要也不再自动参与检索。").font(.caption)
                 }
-                Section("长期记忆 \(mind.growth.memories.count) 条") {Button("学习 TXT 文本"){importer=true}.disabled(mind.busy);Button("记住最近一条用户消息"){if let last=mind.growth.messages.last(where:{$0.role=="你"}){mind.growth.remember(last.text,source:"用户确认");mind.save()}};ForEach(mind.growth.memories.suffix(20).reversed()){m in VStack(alignment:.leading){Text(m.text).lineLimit(5);Text(m.source).font(.caption)}}.onDelete{indices in let ids=Array(mind.growth.memories.suffix(20).reversed()).enumerated().filter{indices.contains($0.offset)}.map{$0.element.id};for id in ids {mind.growth.deleteMemory(id)};mind.save()}}
+                Section("长期记忆 \(mind.growth.memories.count) 条") {Button("导入 PDF / TXT / MD / RTF"){importer=true}.disabled(mind.busy);Button("记住最近一条用户消息"){if let last=mind.growth.messages.last(where:{$0.role=="你"}){mind.growth.remember(last.text,source:"用户确认");mind.save()}};ForEach(mind.growth.memories.suffix(20).reversed()){m in VStack(alignment:.leading){Text(m.text).lineLimit(5);Text(m.source).font(.caption)}}.onDelete{indices in let ids=Array(mind.growth.memories.suffix(20).reversed()).enumerated().filter{indices.contains($0.offset)}.map{$0.element.id};for id in ids {mind.growth.deleteMemory(id)};mind.save()}}
                 Section("知识复习 · 手动核对") {
                     if let item=mind.growth.life.dueReview() {
                         Text(item.title).font(.headline)
@@ -526,16 +618,37 @@ struct Home: View {
                         }
                     }
                 }
+            }.navigationTitle("成长中心") }.navigationViewStyle(.stack).tabItem{Label("成长",systemImage:"brain.head.profile")}
+            NavigationView { List {
+                Section("数据与隐私") {
+                    Button("导出本地备份"){mind.exportBackup()}.disabled(mind.busy)
+                    Button("从初生文件夹恢复备份"){confirmRestore=true}.disabled(mind.busy)
+                    Button("清空对话记录",role:.destructive){confirmClear=true}.disabled(mind.busy)
+                    Text("备份包含聊天、知识和人格，不含模型文件。文件保存在本机，请不要公开分享。恢复会关闭全部自动学习。").font(.caption)
+                    Text(mind.status).font(.caption)
+                }
                 Section("运行诊断") {
                     Button("运行本地算术自检"){Task{await mind.selfTest()}}.disabled(!mind.ready || mind.busy)
                     Text(mind.diagnosticText).font(.caption.monospaced()).textSelection(.enabled)
                     Button("复制诊断日志"){UIPasteboard.general.string=mind.diagnosticText}
                     Text("日志仅显示运行状态和自检结果，不包含普通聊天内容。").font(.caption)
                 }
-                Section("本地模型 · 开发版") {Text("当前："+mind.activeModel);if mind.enhancedAvailable {Button("切换增强模型 1.5B"){mind.useEnhancedModel()}.disabled(mind.busy)};Button("切换轻量模型 0.5B"){mind.useBundledModel()}.disabled(mind.busy);Button("直接下载官方模型"){mind.downloadOfficialModel()}.disabled(mind.busy);Button("导入 / 替换 GGUF"){importer=true}.disabled(mind.busy);Button("从初生文件夹导入"){mind.importFromDocuments()}.disabled(mind.busy);Link("获取 Qwen2.5 0.5B Instruct 模型",destination:URL(string:"https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF")!);Text("无需 API 密钥；模型下载需要网络。")}
-            }.navigationTitle("成长中心") }.navigationViewStyle(.stack).tabItem{Label("成长",systemImage:"brain.head.profile")}
+                Section("本地模型 · 开发版") {Text("当前："+mind.activeModel);if mind.enhancedAvailable {Button("切换增强模型 1.5B"){mind.useEnhancedModel()}.disabled(mind.busy)};Button("切换轻量模型 0.5B"){mind.useBundledModel()}.disabled(mind.busy);Button("直接下载官方模型"){mind.downloadOfficialModel()}.disabled(mind.busy);Button("使用额外导入的模型"){mind.useCustomModel()}.disabled(mind.busy);Button("删除额外模型",role:.destructive){confirmModelRemoval=true}.disabled(mind.busy);Button("导入 / 替换 GGUF"){importer=true}.disabled(mind.busy);Button("从初生文件夹导入"){mind.importFromDocuments()}.disabled(mind.busy);Link("获取 Qwen2.5 0.5B Instruct 模型",destination:URL(string:"https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF")!);Text("无需 API 密钥；模型下载需要网络。")}
+            }.navigationTitle("设置与管理") }.navigationViewStyle(.stack).tabItem{Label("设置",systemImage:"gearshape")}
         }.tint(.cyan).sheet(isPresented:$importer) { GenesisDocumentPicker(onPick:{url in importer=false; mind.acceptPickedFile(url)},onCancel:{importer=false}) }.task {mind.restoreModel()}
         .task(id: "\(phase == .active)-\(mind.growth.life.foregroundAuto)") {if phase == .active && mind.growth.life.foregroundAuto {await mind.foregroundStudy()}}
+        .confirmationDialog("恢复会替换当前记忆和聊天",isPresented:$confirmRestore,titleVisibility:.visible) {
+            Button("恢复并备份当前数据",role:.destructive){mind.restoreBackup()}
+            Button("取消",role:.cancel){}
+        }
+        .confirmationDialog("清空全部对话？长期记忆不变",isPresented:$confirmClear,titleVisibility:.visible) {
+            Button("清空对话",role:.destructive){mind.clearConversation()}
+            Button("取消",role:.cancel){}
+        }
+        .confirmationDialog("删除额外导入的模型？",isPresented:$confirmModelRemoval,titleVisibility:.visible) {
+            Button("删除",role:.destructive){mind.removeCustomModel()}
+            Button("取消",role:.cancel){}
+        }
         .onChange(of:phase){value in if value == .background {voiceInput.stop();mind.stop();mind.save()}}
     }
 }
