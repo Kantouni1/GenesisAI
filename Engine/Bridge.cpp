@@ -27,7 +27,8 @@ int genesis_generate(void * h, const char * prompt, char * out, size_t cap) {
     std::unique_ptr<llama_context,decltype(&llama_free)> ctx(llama_init_from_model(e->model,params),llama_free);
     if(!ctx) return -2;
     auto * vocab=llama_model_get_vocab(e->model);
-    std::vector<llama_token> tokens(1888);
+    constexpr int maxOutput=256;
+    std::vector<llama_token> tokens(2048-maxOutput-8);
     int n=llama_tokenize(vocab,prompt,(int)strlen(prompt),tokens.data(),(int)tokens.size(),false,true);
     if(n<=0) return -3;
     for(int i=0;i<n;i+=256) {
@@ -42,10 +43,19 @@ int genesis_generate(void * h, const char * prompt, char * out, size_t cap) {
     llama_sampler_chain_add(sampler.get(), llama_sampler_init_temp(0.65f));
     llama_sampler_chain_add(sampler.get(), llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
     std::string result;
-    for(int i=0;i<128;i++) {
+    std::vector<llama_token> generated;
+    for(int i=0;i<maxOutput;i++) {
         if(e->cancelled.load()) return -4;
         auto token=llama_sampler_sample(sampler.get(),ctx.get(),-1);
         if(llama_vocab_is_eog(vocab,token)) break;
+        generated.push_back(token);
+        // Stop pathological repeated token blocks, not ordinary word repetitions.
+        bool looping=false;
+        for(size_t width=4; width<=16 && width*3<=generated.size(); ++width) {
+            auto end=generated.end();
+            if(std::equal(end-width,end,end-2*width) && std::equal(end-width,end,end-3*width)) {looping=true;break;}
+        }
+        if(looping) break;
         char piece[512]; int len=llama_token_to_piece(vocab,token,piece,sizeof(piece),0,false);
         if(len<0 || result.size()+(size_t)len>=cap) break;
         result.append(piece,len);
