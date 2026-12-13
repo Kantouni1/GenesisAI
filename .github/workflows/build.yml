@@ -13,6 +13,9 @@ jobs:
         run: |
           bash -n build-engine.sh build-ipa.sh
           test -f App/GenesisApp.swift
+          test -f App/ZhiweiInterface.swift
+          test -f Tools/make_icon.py
+          python3 -m py_compile Tools/make_icon.py
           test -f Engine/Bridge.cpp
           test -f project.yml
   build:
