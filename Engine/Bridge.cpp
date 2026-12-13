@@ -35,8 +35,12 @@ int genesis_generate(void * h, const char * prompt, char * out, size_t cap) {
         int count=std::min(256,n-i);
         if(llama_decode(ctx.get(),llama_batch_get_one(tokens.data()+i,count))) return -5;
     }
-    std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(llama_sampler_init_greedy(),llama_sampler_free);
+    std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(llama_sampler_chain_init(llama_sampler_chain_default_params()),llama_sampler_free);
     if(!sampler) return -6;
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_k(30));
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_p(0.85f, 1));
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_temp(0.65f));
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
     std::string result;
     for(int i=0;i<128;i++) {
         if(e->cancelled.load()) return -4;
