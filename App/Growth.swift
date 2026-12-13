@@ -83,7 +83,19 @@ struct MemorySuggestion: Codable, Identifiable {
     var text: String
     var date=Date()
 }
+enum ConversationStyle: String, Codable, CaseIterable {
+    case natural, practical, academic
+    var label:String {switch self {case .natural:return "自然";case .practical:return "务实";case .academic:return "严谨"}}
+    var guidance:String {
+        switch self {case .natural:return "使用自然、温和且直接的表达。";case .practical:return "先给可用结论，再列必要步骤。";case .academic:return "区分事实、推测、证据和限制。"}
+    }
+}
 struct Growth: Codable {
+    var styleData: ConversationStyle? = nil
+    var conversationStyle: ConversationStyle {get{styleData ?? .natural} set{styleData=newValue}}
+    var conversationGuidance: String {
+        conversationStyle.guidance + (life.affect.energy < 25 ? "保持简明。" : "") + (profile.carefulness >= 75 ? "注意核对不确定结论。" : "")
+    }
     var notesData: [LocalNote]? = nil
     var notes: [LocalNote] {notesData ?? []}
     var tasksData: [LocalTask]? = nil
@@ -230,6 +242,7 @@ struct Growth: Codable {
         life.affect.feedback(positive)
         recordExperience(positive ? .positiveFeedback : .correction, positive ? "用户认为回复有帮助" : "用户要求改进回复")
         journal.append(positive ? "收到正面反馈" : "收到纠正反馈，需要复核")
+        if journal.count > 200 {journal.removeFirst(journal.count-200)}
     }
     mutating func improve(_ proposal: String) -> Bool {
         let t = proposal.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -251,7 +264,11 @@ struct Growth: Codable {
 }
 struct GrowthStore {
     let url: URL
-    func load() throws -> Growth { try JSONDecoder().decode(Growth.self, from: Data(contentsOf:url)) }
+    func load() throws -> Growth {
+        let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+        guard size>0,size<=64_000_000 else {throw NSError(domain:"ZhiweiStore",code:1,userInfo:[NSLocalizedDescriptionKey:"记忆文件大小异常"])}
+        return try JSONDecoder().decode(Growth.self,from:Data(contentsOf:url))
+    }
     func save(_ g: Growth) throws {
         try FileManager.default.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
         try JSONEncoder().encode(g).write(to:url,options:.atomic)
