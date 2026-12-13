@@ -32,21 +32,31 @@ p=Path("App/GenesisApp.swift")
 s=p.read_text()
 marker='.task {mind.restoreModel()}'
 assert s.count(marker)==1
-s=s.replace(marker,'.task {mind.restoreModel(); if ProcessInfo.processInfo.arguments.contains("--simulator-smoke") {await runSimulatorSmoke()}}')
+s=s.replace(marker,'.task {mind.restoreModel(); if ProcessInfo.processInfo.arguments.contains("--simulator-smoke"), !simulatorSmokeStarted {simulatorSmokeStarted=true; Task { @MainActor in await runSimulatorSmoke() }}}')
 anchor='struct Home: View {'
 assert s.count(anchor)==1
 s=s.replace(anchor,anchor+'''
+    @State private var simulatorSmokeStarted=false
     private func runSimulatorSmoke() async {
         let dir=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
         let stage=dir.appendingPathComponent("simulator-stage.txt")
         let next=dir.appendingPathComponent("simulator-next.txt")
-        func report(_ value:String) {try? value.write(to:stage,atomically:true,encoding:.utf8)}
+        let trace=dir.appendingPathComponent("simulator-trace.txt")
+        func report(_ value:String) {
+            do {
+                try value.write(to:stage,atomically:true,encoding:.utf8)
+                let previous=(try? String(contentsOf:trace,encoding:.utf8)) ?? ""
+                try (previous+Date().description+" "+value+"\\n").write(to:trace,atomically:true,encoding:.utf8)
+            } catch {print("Simulator smoke report error: "+error.localizedDescription)}
+        }
         func waitForCapture(_ name:String) async -> Bool {
             report(name)
-            for _ in 0..<300 {
-                if (try? String(contentsOf:next,encoding:.utf8)) == name {return true}
-                try? await Task.sleep(nanoseconds:200_000_000)
+            let deadline=Date().addingTimeInterval(300)
+            while Date()<deadline && !Task.isCancelled {
+                if (try? String(contentsOf:next,encoding:.utf8)) == name {report("captured:"+name);return true}
+                do {try await Task.sleep(nanoseconds:500_000_000)} catch {break}
             }
+            report("FAIL: screenshot acknowledgement timed out: "+name)
             return false
         }
         report("loading")
@@ -57,9 +67,7 @@ s=s.replace(anchor,anchor+'''
         guard mind.ready && !mind.busy else {report("FAIL: model did not load: "+mind.status);return}
         selectedTab=0
         guard await waitForCapture("01-home") else{return}
-        await mind.send("你好，请用一句中文介绍你自己。")
-        guard let reply=mind.growth.messages.last,reply.role != "你",!reply.text.isEmpty else {report("FAIL: no model reply: "+mind.status);return}
-        guard await waitForCapture("02-model-reply") else{return}
+        report("testing-local-calculator")
         await mind.send("计算：(12+8)×3")
         guard mind.growth.messages.last?.text == "本地计算结果：60" else {report("FAIL: calculator result");return}
         guard await waitForCapture("03-calculator") else{return}
@@ -69,6 +77,12 @@ s=s.replace(anchor,anchor+'''
         guard await waitForCapture("05-knowledge") else{return}
         selectedTab=3
         guard await waitForCapture("06-settings") else{return}
+        selectedTab=0
+        mind.growth.answerMode = .quick
+        report("testing-model-reply:"+mind.activeModel)
+        await mind.send("你好，请用一句中文介绍你自己。")
+        guard let reply=mind.growth.messages.last,reply.role != "你",!reply.text.isEmpty else {report("FAIL: no model reply: "+mind.status);return}
+        guard await waitForCapture("02-model-reply") else{return}
         report("PASS: loaded model, nonempty generated reply, exact calculator result, navigation")
     }
 ''')
@@ -105,14 +119,15 @@ echo "Simulator UDID: $udid" | tee simulator-results/run.txt
 xcrun simctl boot "$udid" || true
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl ui "$udid" appearance dark
-xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState unplugged --batteryLevel 100 || true
+xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState discharging --batteryLevel 100 || true
 xcrun simctl install "$udid" "$app"
 xcrun simctl launch "$udid" com.genesis.localmind --simulator-smoke | tee -a simulator-results/run.txt
 data="$(xcrun simctl get_app_container "$udid" com.genesis.localmind data)"
 stage="$data/Documents/simulator-stage.txt"
 next="$data/Documents/simulator-next.txt"
 mkdir -p "$data/Documents"
-for name in 01-home 02-model-reply 03-calculator 04-growth 05-knowledge 06-settings; do
+trap 'cp "$data/Documents/simulator-trace.txt" simulator-results/trace.txt 2>/dev/null || true; cp "$stage" simulator-results/last-stage.txt 2>/dev/null || true' EXIT
+for name in 01-home 03-calculator 04-growth 05-knowledge 06-settings 02-model-reply; do
   found=0
   for i in $(seq 1 300); do
     current="$(cat "$stage" 2>/dev/null || true)"
@@ -127,9 +142,15 @@ for name in 01-home 02-model-reply 03-calculator 04-growth 05-knowledge 06-setti
   fi
   sleep 2
   xcrun simctl io "$udid" screenshot "simulator-results/$name.png"
-  printf '%s' "$name" > "$next"
+  printf '%s' "$name" > "$next.tmp"
+  mv "$next.tmp" "$next"
+  echo "Acknowledged screenshot $name at $(date -u)" | tee -a simulator-results/run.txt
 done
-sleep 2
+for i in $(seq 1 60); do
+  current="$(cat "$stage" 2>/dev/null || true)"
+  case "$current" in PASS:*) break;; FAIL:*) echo "$current"; exit 1;; esac
+  sleep 2
+done
 cat "$stage" | tee -a simulator-results/run.txt
 grep -q '^PASS:' "$stage"
 # Actual stored smoke-test conversation; fresh simulator, no user data.
