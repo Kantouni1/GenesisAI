@@ -189,3 +189,50 @@ badBackup.messages = [Message(role:"你",text:"测试")]
 badBackup.messages.append(badBackup.messages[0])
 assert(!badBackup.validateBackup())
 print("PASS: backup validation, data preservation, duplicate ID rejection and restore automation shutdown")
+
+
+var oldBrand = Growth()
+oldBrand.name = "初生"
+oldBrand.append("你","测试原有对话")
+oldBrand.append("初生","测试原有回答")
+oldBrand.remember("保留原有知识",source:"用户确认")
+let oldReplyID=oldBrand.messages[1].id
+oldBrand.migrateBrand()
+assert(oldBrand.name=="知微" && oldBrand.messages[1].role=="知微")
+assert(oldBrand.messages[1].id==oldReplyID && oldBrand.memories.count==1)
+oldBrand.name="自定义名称"
+oldBrand.migrateBrand()
+assert(oldBrand.name=="自定义名称")
+var customBrand=Growth()
+customBrand.name="另一个名字";customBrand.migrateBrand()
+assert(customBrand.name=="另一个名字")
+assert(!oldBrand.rateMessage(oldBrand.messages[0].id,positive:true))
+assert(oldBrand.rateMessage(oldReplyID,positive:false))
+assert(!oldBrand.rateMessage(oldReplyID,positive:false))
+assert(oldBrand.profile.corrections==1 && oldBrand.messageRatings?[oldReplyID]==false)
+oldBrand.pendingStrategy="先核对原文再回答"
+let brandRound=try JSONDecoder().decode(Growth.self,from:JSONEncoder().encode(oldBrand))
+assert(brandRound.name=="自定义名称" && brandRound.pendingStrategy=="先核对原文再回答")
+assert(brandRound.messageRatings?[oldReplyID]==false)
+var autoBudget=LearningState()
+assert(!autoBudget.claimAutoStep(at:now))
+autoBudget.foregroundAuto=true
+for _ in 0..<LearningState.autoStepLimit {assert(autoBudget.claimAutoStep(at:now))}
+assert(!autoBudget.claimAutoStep(at:now))
+assert(autoBudget.claimAutoStep(at:now.addingTimeInterval(172800)))
+assert(!autoBudget.claimReflection(at:now))
+autoBudget.idleThinking=true
+assert(autoBudget.claimReflection(at:now))
+assert(!autoBudget.claimReflection(at:now))
+let excerptMaterial=String(repeating:"基础资料。",count:70)+"量子纠缠涉及量子系统间的关联。"
+assert(RecallIndex.bestExcerpt(excerptMaterial,for:"量子纠缠").contains("量子纠缠"))
+var contextGrowth=Growth()
+assert(contextGrowth.life.enqueue(title:"量子知识",material:excerptMaterial,source:"公开资料测试"))
+let contextID=contextGrowth.life.queue[0].id
+assert(contextGrowth.life.complete(id:contextID,summary:"量子纠缠的知识"))
+assert(contextGrowth.referenceContext("量子纠缠").isEmpty)
+assert(contextGrowth.life.addReview(id:contextID,text:"已完成文本对照"))
+assert(contextGrowth.approveStudy(contextID))
+assert(contextGrowth.referenceContext("量子纠缠").contains("公开资料测试"))
+assert(contextGrowth.referenceContext("量子纠缠").contains("量子纠缠涉及"))
+print("PASS: brand migration, per-message rating persistence, daily automation budgets and original-source recall")
