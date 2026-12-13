@@ -1,0 +1,36 @@
+name: Zhiwei V1.0 simulator smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/simulator-smoke.yml'
+      - 'Tools/simulator-smoke.sh'
+permissions:
+  contents: read
+concurrency:
+  group: zhiwei-simulator-test
+  cancel-in-progress: false
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify simulator runtime and tools
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun simctl list runtimes
+          command -v cmake || brew install cmake
+          command -v xcodegen || brew install xcodegen
+          bash -n Tools/simulator-smoke.sh
+      - name: Build simulator app, install, test and capture real screenshots
+        run: bash Tools/simulator-smoke.sh
+      - name: Upload simulator screenshots and test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zhiwei-V1-simulator-evidence
+          path: simulator-results/
+          if-no-files-found: warn
