@@ -4,13 +4,16 @@ struct Affect: Codable, Equatable {
     var valence = 50
     var energy = 65
     var curiosity = 60
-    var label: String { energy < 25 ? "疲倦（模拟）" : valence < 35 ? "低落（模拟）" : valence > 70 ? "愉快（模拟）" : curiosity > 75 ? "好奇（模拟）" : "平静（模拟）" }
+    var tensionValue: Int? = nil
+    var tension: Int { get { tensionValue ?? 20 } set { tensionValue = Self.bound(newValue) } }
+    var label: String { energy < 25 ? "疲倦（模拟）" : tension > 65 ? "紧张（模拟）" : valence < 35 ? "低落（模拟）" : valence > 70 ? "愉快（模拟）" : curiosity > 75 ? "好奇（模拟）" : "平静（模拟）" }
     mutating func feedback(_ positive: Bool) {
         valence = Self.bound(valence + (positive ? 8 : -8))
         energy = Self.bound(energy + (positive ? 2 : -2))
+        tension += positive ? -4 : 6
     }
     mutating func studied() { energy = Self.bound(energy - 3); curiosity = Self.bound(curiosity + 2) }
-    mutating func rest() { energy = Self.bound(energy + 15); valence += (50-valence)/4 }
+    mutating func rest() { energy = Self.bound(energy + 15); valence += (50-valence)/4; tension -= 12 }
     static func bound(_ n: Int) -> Int { min(100,max(0,n)) }
 }
 struct StudyItem: Codable, Identifiable, Equatable {
@@ -32,6 +35,9 @@ struct LearningState: Codable, Equatable {
     var plannedTopics: [String]? = nil
     var topics: [String] { plannedTopics ?? [] }
     var networkAuto: Bool? = nil
+    var idleThinking: Bool? = nil
+    var idleDay: String? = nil
+    var idleCount: Int? = nil
     var dailyCount = 0
     var day = ""
     var lastStudy: Date? = nil
@@ -60,6 +66,14 @@ struct LearningState: Codable, Equatable {
         let t = String(text.trimmingCharacters(in:.whitespacesAndNewlines).prefix(800))
         guard !t.isEmpty, t != "...", queue.contains(where: {$0.id == id && $0.summary != nil}), !reviewLog.contains(where: {$0.itemID == id}) else { return false }
         var log = reviewLog; log.append(StudyReview(itemID:id,text:t)); reviews = Array(log.suffix(100)); return true
+    }
+    mutating func claimIdleThought(at now: Date = Date()) -> Bool {
+        guard foregroundAuto, idleThinking == true, affect.energy >= 25 else {return false}
+        let key = Self.dayKey(now)
+        if idleDay != key {idleDay=key;idleCount=0}
+        guard (idleCount ?? 0) < 1 else {return false}
+        idleCount = (idleCount ?? 0)+1
+        return true
     }
     mutating func planTopic(_ topic: String) -> Bool {
         let value = topic.trimmingCharacters(in:.whitespacesAndNewlines)
