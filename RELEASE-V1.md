@@ -1,7 +1,7 @@
 # 知微 Zhiwei V1.0 — release acceptance
 
 Status: V1.0 feature scope frozen; final source changes submitted. No successful release build or device verification is claimed. The approved icon binary is still a release blocker.
-The GitHub workflow must remain manual until release compilation is authorized.
+Final release preparation is authorized. The workflow accepts a manual dispatch or a push to main changing only the approved icon path trigger; ordinary source changes do not trigger a build.
 
 ## Release target
 - arm64 iOS 15.5, TrollStore installation, no paid API.
@@ -36,10 +36,10 @@ The GitHub workflow must remain manual until release compilation is authorized.
 - Verify the real SwiftUI core animations during work, static idle state, background/reduced-motion behavior, theme changes, app icon and upgraded display name.
 - Verify default-name migration, preservation of custom names, old message IDs, pending strategy persistence and 12-step daily foreground quota.
 - Confirm approved reference recall uses original source excerpts; batch approval requires explicit confirmation.
-- Verify no new automatic CI run on source push.
+- Verify ordinary source-only pushes do not trigger CI; approved icon arrival is the sole automatic path trigger.
 
 ## Blocking release resource
-The selected Tools/zhiwei-icon.png must be present and match SHA256 `4586257fb251fab89de8780472f8a470f36ee65929f78284dd2e4a41686e8c13` before running the manual workflow. Do not substitute the previous icon. The approved 1024×1024 RGB resource was prepared separately; it is not yet present in the repository. Once present, use the existing manual Build Genesis iOS 15.5 workflow. Publish only verified artifacts from a successful run.
+The selected Tools/zhiwei-icon.png must be present and match SHA256 `4586257fb251fab89de8780472f8a470f36ee65929f78284dd2e4a41686e8c13` before running the manual workflow. Do not substitute the previous icon. The approved 1024×1024 RGB resource was prepared separately; it is not yet present in the repository. Uploading that exact file to Tools/zhiwei-icon.png on main triggers the final release workflow automatically. A manual dispatch remains available for retries. Publish only verified artifacts from a successful run.
 
 ## Known limits
 1.5B memory behavior and speed, device-side speech availability, external encyclopedia access, UI and all new code remain unverified until build/device test. General visual understanding, EPUB/DOCX native import, autonomous model training, self-modification and true consciousness are not implemented.
