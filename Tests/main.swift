@@ -327,3 +327,15 @@ assert(agendaSample.pendingTaskSummary().contains("复习知识"))
 agendaSample.toggleTask(agendaSample.tasks[0].id)
 assert(agendaSample.pendingTaskSummary().contains("没有未完成"))
 print("PASS: explicit local intent routing and agenda summaries")
+
+
+var styleSample=Growth()
+assert(styleSample.conversationStyle == .natural)
+styleSample.conversationStyle = .academic
+assert(styleSample.conversationGuidance.contains("证据"))
+let styleRound=try JSONDecoder().decode(Growth.self,from:JSONEncoder().encode(styleSample))
+assert(styleRound.conversationStyle == .academic)
+assert(kLegacy.conversationStyle == .natural)
+for _ in 0..<205 {styleSample.feedback(true)}
+assert(styleSample.journal.count<=200)
+print("PASS: conversation style persistence, legacy defaults and bounded activity journal")
