@@ -13,15 +13,17 @@ concurrency:
   cancel-in-progress: false
 jobs:
   simulator:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Verify simulator runtime and tools
         run: |
           set -euo pipefail
-          xcodebuild -version
-          xcrun simctl list runtimes
+          mkdir -p simulator-results
+          xcodebuild -version | tee simulator-results/xcode-version.txt
+          xcrun simctl list runtimes | tee simulator-results/runtimes.txt
+          xcrun simctl list devices available | tee simulator-results/available-devices.txt
           command -v cmake || brew install cmake
           command -v xcodegen || brew install xcodegen
           bash -n Tools/simulator-smoke.sh
