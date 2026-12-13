@@ -91,3 +91,32 @@ extension Growth {
         trialsData=Array((trials+[trial]).suffix(20))
     }
 }
+
+
+enum LocalIntent: Equatable {
+    case calculate(String), note(String), today, pendingTasks, plan(String)
+    static func parse(_ input:String)->LocalIntent? {
+        let t=input.trimmingCharacters(in:.whitespacesAndNewlines)
+        func argument(_ prefixes:[String])->String? {
+            guard let p=prefixes.first(where:{t.hasPrefix($0)}) else{return nil}
+            let value=String(t.dropFirst(p.count)).trimmingCharacters(in:.whitespacesAndNewlines)
+            return value.isEmpty ? nil:value
+        }
+        if ["今天几号","今天几号？","现在几点","现在几点？","今天日期","当前时间"].contains(t){return .today}
+        if ["查看待办","我的待办","查看日程","我有哪些待办","我有哪些待办？"].contains(t){return .pendingTasks}
+        if let a=argument(["计算：","计算:","帮我计算","帮我算一下","算一下"]){return .calculate(a)}
+        if let a=argument(["保存笔记：","保存笔记:","帮我记笔记：","帮我记笔记:"]){return .note(a)}
+        if let a=argument(["制定计划：","制定计划:","帮我制定计划：","帮我制定计划:"]){return .plan(a)}
+        return nil
+    }
+}
+extension Growth {
+    func pendingTaskSummary() -> String {
+        let items=tasks.filter{!$0.done}.sorted{$0.due<$1.due}
+        if items.isEmpty{return "没有未完成的本地日程。"}
+        let formatter=DateFormatter()
+        formatter.dateStyle = .medium;formatter.timeStyle = .short
+        let text=items.prefix(10).enumerated().map{"\($0.offset+1). \($0.element.title) · \(formatter.string(from:$0.element.due))"}.joined(separator:"\n")
+        return "本地未完成日程（\(items.count)项）：\n"+text+(items.count>10 ? "\n仅显示最近10项。":"")
+    }
+}
