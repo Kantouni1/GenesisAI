@@ -35,6 +35,18 @@ struct LearningState: Codable, Equatable {
     var sessions = 0
     var foregroundAuto = false
     var plannedTopics: [String]? = nil
+    var failedTopicsData: [String]? = nil
+    var failedTopics: [String] { failedTopicsData ?? [] }
+    mutating func recordFailedTopic(_ topic: String) {
+        let clean=String(topic.trimmingCharacters(in:.whitespacesAndNewlines).prefix(60))
+        guard !clean.isEmpty,!clean.contains("://"),!clean.contains("@") else {return}
+        failedTopicsData=Array((failedTopics.filter{$0 != clean}+[clean]).suffix(20))
+    }
+    mutating func retryFailedTopic(_ topic: String) -> Bool {
+        guard failedTopics.contains(topic),planTopic(topic) else {return false}
+        failedTopicsData=failedTopics.filter{$0 != topic};return true
+    }
+    mutating func clearFailedTopic(_ topic: String) {failedTopicsData=failedTopics.filter{$0 != topic}}
     var topics: [String] { plannedTopics ?? [] }
     var networkAuto: Bool? = nil
     var idleThinking: Bool? = nil
