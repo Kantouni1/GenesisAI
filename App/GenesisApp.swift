@@ -312,13 +312,27 @@ import CryptoKit
         growth.life.addQuestion(bot.output);save();status = "已生成学习问题"
     }
     func setAuto(_ enabled:Bool) {growth.life.foregroundAuto = enabled;save()}
+    func planNetworkTopic(_ topic: String) {
+        guard !busy else {return}
+        status = growth.life.planTopic(topic) ? "已加入学习计划" : "主题为空、重复或超过计划限制"
+        save()
+    }
+    func setNetworkAuto(_ enabled: Bool) {
+        growth.life.networkAuto = enabled
+        save()
+    }
+    func removeNetworkTopic(_ topic: String) {guard !busy else {return};growth.life.removeTopic(topic);save()}
     func foregroundStudy() async {
         for _ in 0..<6 {
             do {try await Task.sleep(nanoseconds: 60_000_000_000)} catch {return}
             guard !Task.isCancelled, growth.life.foregroundAuto else {return}
             if ready && !busy && growth.life.canStudy() && growth.life.affect.energy >= 25 {
                 if growth.life.queue.contains(where:{$0.summary == nil}) {await study()}
-                else {await reviewStudy()}
+                else if growth.life.queue.contains(where:{ item in item.summary != nil && !growth.life.reviewLog.contains(where:{$0.itemID == item.id}) }) {await reviewStudy()}
+                else if growth.life.networkAuto == true, let topic = growth.life.topics.first {
+                    growth.life.removeTopic(topic);save()
+                    await networkStudy(topic)
+                }
             }
         }
     }
@@ -340,6 +354,7 @@ import CryptoKit
     func speak(_ text: String) {if !voice.speak(text) {status = "没有可用的中文系统语音"}}
     func setSpeaking(_ value: Bool) {growth.speakReplies = value;if !value {voice.stop()};save()}
     func stop() {cancelled = true;downloadTask?.cancel();bot?.stop();voice.stop()}
+    func pauseAll() {setAuto(false);setNetworkAuto(false);stop();status="已停止并关闭自动学习"}
 }
 struct Home: View {
     @Environment(\.scenePhase) private var phase
@@ -369,13 +384,18 @@ struct Home: View {
                 }
                 Section("联网学习 · 公开百科") {
                     TextField("学习主题",text:$networkTopic)
+                    Button("加入自主学习计划"){mind.planNetworkTopic(networkTopic)}.disabled(mind.busy)
+                    Toggle("允许按计划自动联网",isOn:Binding(get:{mind.growth.life.networkAuto == true},set:{mind.setNetworkAuto($0)}))
+                    ForEach(mind.growth.life.topics,id:\.self){topic in HStack {Text(topic);Spacer();Button("移除"){mind.removeNetworkTopic(topic)}.disabled(mind.busy)}}
+                    Text("开启前台自动学习后，才会按你指定的公开主题逐项学习；每个主题自动尝试一次，失败可手动重新加入。").font(.caption)
                     Button("联网阅读并学习"){Task{await mind.networkStudy(networkTopic)}}.disabled(!mind.ready || mind.busy || networkTopic.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                    Text("只在你主动发起时连接中文维基百科；仅发送学习主题，不发送聊天记录。学习结果需复核批准。网络不可达时会明确报错。").font(.caption)
+                    Text("仅在手动学习或你启用联网计划时连接中文维基百科；只发送学习主题，不发送聊天记录。学习结果需复核批准。网络不可达时会明确报错。").font(.caption)
                     Text(mind.status).font(.caption)
                 }
                 Section("自主学习") {
+                    Button("停止全部自动学习"){mind.pauseAll()}
                     Toggle("前台自动学习",isOn:Binding(get:{mind.growth.life.foregroundAuto},set:{mind.setAuto($0)}))
-                    Text("仅在 App 前台运行时学习已导入的资料。每日最多完成6次；每次启用前台循环最多尝试6次。").font(.caption).foregroundStyle(.secondary)
+                    Text("仅在 App 前台运行时学习资料或已授权的联网计划。每日最多完成6次；每次启用前台循环最多尝试6次。").font(.caption).foregroundStyle(.secondary)
                     HStack { Text("累计学习"); Spacer(); Text("\(mind.growth.life.sessions) 次") }
                     Button("学习下一份资料"){Task{await mind.study()}}.disabled(!mind.ready || mind.busy || !mind.growth.life.canStudy() || !mind.growth.life.queue.contains(where:{$0.summary == nil}))
                     Button("自主提出学习问题"){Task{await mind.question()}}.disabled(!mind.ready || mind.busy)
