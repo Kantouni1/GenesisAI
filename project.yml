@@ -9,11 +9,11 @@ targets:
     sources: [App, Engine]
     settings:
       base:
-        MARKETING_VERSION: '0.5.4'
-        CURRENT_PROJECT_VERSION: '9'
+        MARKETING_VERSION: '1.0.0'
+        CURRENT_PROJECT_VERSION: '10'
         PRODUCT_BUNDLE_IDENTIFIER: com.genesis.localmind
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: 初生
+        INFOPLIST_KEY_CFBundleDisplayName: 知微
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSMicrophoneUsageDescription: '仅在你主动使用语音输入时录音。'
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: '使用系统设备端中文语音识别；不启用云端识别。'
