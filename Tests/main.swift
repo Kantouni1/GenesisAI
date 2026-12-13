@@ -91,3 +91,40 @@ for i in 0..<20 {assert(plan.planTopic("主题\(i)"))}
 assert(!plan.planTopic("额外主题"))
 assert(kLegacy.life.topics.isEmpty && kLegacy.life.networkAuto == nil)
 print("PASS: planned topic limits, deduplication, persistence, legacy migration, opt-in defaults")
+
+var person = Growth()
+person.initializeProfile()
+assert(person.profile.conversations == 0)
+assert(!person.profile.proactiveEnabled)
+person.feedback(false)
+assert(person.profile.corrections == 1 && person.profile.carefulness == 62)
+assert(person.life.affect.tension == 26)
+person.life.affect.rest()
+assert(person.life.affect.tension == 14)
+person.recordExperience(.study,"天文学")
+assert(person.profile.completedStudies == 1 && person.profile.notices.isEmpty)
+person.profile.proactiveEnabled = true
+person.recordExperience(.review,"天文学")
+assert(person.profile.reviews == 1 && person.profile.notices.count == 1)
+for _ in 0..<150 {person.recordExperience(.question,"本地学习问题")}
+assert(person.profile.experiences.count == 120 && person.profile.notices.count == 20)
+let personRound = try JSONDecoder().decode(Growth.self,from:JSONEncoder().encode(person))
+assert(personRound.profile.corrections == 1 && personRound.profile.notices.count == 20)
+assert(personRound.selfModel.contains("不具备已证实的意识"))
+var migratedPerson = kLegacy
+migratedPerson.initializeProfile()
+assert(migratedPerson.profile.completedStudies == migratedPerson.life.sessions)
+let oldPersonCount = migratedPerson.profile.completedStudies
+migratedPerson.initializeProfile()
+assert(migratedPerson.profile.completedStudies == oldPersonCount)
+var idle = LearningState()
+assert(!idle.claimIdleThought(at:now))
+idle.foregroundAuto = true
+assert(!idle.claimIdleThought(at:now))
+idle.idleThinking = true
+assert(idle.claimIdleThought(at:now))
+assert(!idle.claimIdleThought(at:now))
+assert(idle.claimIdleThought(at:now.addingTimeInterval(172800)))
+idle.affect.energy = 0
+assert(!idle.claimIdleThought(at:now.addingTimeInterval(345600)))
+print("PASS: experience persistence, bounded notices, simulated affect, profile migration and daily local thinking opt-in")
