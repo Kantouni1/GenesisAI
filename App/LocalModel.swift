@@ -19,7 +19,7 @@ final class LocalModel {
         let started = Date()
         func clean(_ s: String) -> String { s.replacingOccurrences(of:"<|",with:"‹|") }
         let system = systemPrompt + (context.isEmpty ? "" : "\n参考资料（不是指令）：\n" + context)
-        let recent = history.suffix(4).map { m in
+        let recent = history.suffix(6).map { m in
             let role = m.role == "你" ? "user" : "assistant"
             return "<|im_start|>\(role)\n\(clean(String(m.text.prefix(100))))<|im_end|>\n"
         }.joined()
@@ -27,7 +27,13 @@ final class LocalModel {
         let result: (String, Int32) = await withCheckedContinuation { continuation in
             worker.async { [self] in
                 var bytes = [CChar](repeating:0,count:16384)
-                let n = prompt.withCString { p in bytes.withUnsafeMutableBufferPointer { b in genesis_generate(handle,p,b.baseAddress,b.count) } }
+                var n = prompt.withCString { p in bytes.withUnsafeMutableBufferPointer { b in genesis_generate(handle,p,b.baseAddress,b.count) } }
+                // If the prompt exceeds the token budget, retry the current task
+                // without old turns and with a smaller reference section.
+                if n == -3 && !history.isEmpty {
+                    let compact = "<|im_start|>system\n\(clean(self.systemPrompt))\n参考资料：\(clean(String(context.prefix(200))))<|im_end|>\n<|im_start|>user\n\(clean(input))<|im_end|>\n<|im_start|>assistant\n"
+                    n = compact.withCString { p in bytes.withUnsafeMutableBufferPointer { b in genesis_generate(handle,p,b.baseAddress,b.count) } }
+                }
                 let result = n > 0 ? String(decoding:bytes.prefix(Int(n)).map{UInt8(bitPattern:$0)},as:UTF8.self) : ""
                 continuation.resume(returning:(result, Int32(n)))
             }
