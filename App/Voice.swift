@@ -2,13 +2,19 @@ import AVFoundation
 
 @MainActor final class VoicePlayer {
     private let synthesizer = AVSpeechSynthesizer()
-    @discardableResult func speak(_ text: String) -> Bool {
+    @discardableResult func speak(_ text: String, valence:Int=50, energy:Int=65, expressive:Bool=false) -> Bool {
         let value = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1800))
         guard !value.isEmpty, let voice = AVSpeechSynthesisVoice(language: "zh-CN") else {return false}
         stop()
         let utterance = AVSpeechUtterance(string: value)
         utterance.voice = voice
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        if expressive {
+            let mood=Float(min(100,max(0,valence)) - 50)/50
+            let activity=Float(min(100,max(0,energy)) - 65)/65
+            utterance.rate=max(AVSpeechUtteranceMinimumSpeechRate,min(AVSpeechUtteranceMaximumSpeechRate,AVSpeechUtteranceDefaultSpeechRate*(1+activity*0.12)))
+            utterance.pitchMultiplier=max(0.85,min(1.15,1+mood*0.12))
+        }
         synthesizer.speak(utterance)
         return true
     }
