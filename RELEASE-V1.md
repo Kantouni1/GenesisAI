@@ -1,6 +1,6 @@
 # 知微 Zhiwei V1.0 — release acceptance
 
-Status: source development only. No build or device verification is claimed.
+Status: V1.0 feature scope frozen; final source changes submitted. No successful release build or device verification is claimed. The approved icon binary is still a release blocker.
 The GitHub workflow must remain manual until release compilation is authorized.
 
 ## Release target
@@ -23,9 +23,10 @@ The GitHub workflow must remain manual until release compilation is authorized.
 - Install with TrollStore, launch, load 1.5B; if it exceeds device resources, verify 0.5B fallback and restart recovery.
 - Send multiple Chinese turns offline; verify useful replies, stop button, no uncontrolled repetition.
 - Switch models, close/reopen, verify persistence of selection and personal data.
-- Test fixed capability suite on both models and compare scores/time, not subjective intelligence claims. Verify candidate strategy trials do not change the current strategy without approval.
+- Test the eight-case fixed capability suite on both models and compare scores/time, not subjective intelligence claims. Verify candidate strategy trials do not change the current strategy without approval.
 - Test real streamed replies, interruption, UTF-8 boundaries, and local calculator, note and agenda commands with no model loaded. Verify planning only returns advice.
-- Test memory suggestion confirmation, image/PDF OCR bounds, local tool data persistence, simulated speech prosody and distinct-source comparison.
+- Test memory suggestion confirmation, image/PDF OCR bounds, local tool data persistence, simulated speech prosody, selectable conversation style, and distinct-source comparison.
+- Test the knowledge graph using only approved records, interactive node selection, model unload/reload, storage failure messages and iOS memory-warning behavior.
 - Verify purple-blue crystal state animation and that reduced motion, background, low power and serious thermal conditions stop animation.
 - Import a small text PDF, UTF-8 TXT/MD, RTF; check excerpts, page/source labels and limits. Scan-only PDF and image imports should use bounded device-side OCR; verify results against the original and report unreadable text accurately.
 - Opt into starter learning plan; verify actual source, summary, review, user approval, and a subsequent knowledge lookup. Disable automatic tasks and check low-power/thermal behavior.
@@ -38,7 +39,7 @@ The GitHub workflow must remain manual until release compilation is authorized.
 - Verify no new automatic CI run on source push.
 
 ## Blocking release resource
-The selected Tools/zhiwei-icon.png must be present and match the SHA256 in Tools/make_icon.py before running the manual workflow. Do not substitute the previous icon.
+The selected Tools/zhiwei-icon.png must be present and match SHA256 `4586257fb251fab89de8780472f8a470f36ee65929f78284dd2e4a41686e8c13` before running the manual workflow. Do not substitute the previous icon. The approved 1024×1024 RGB resource was prepared separately; it is not yet present in the repository. Once present, use the existing manual Build Genesis iOS 15.5 workflow. Publish only verified artifacts from a successful run.
 
 ## Known limits
 1.5B memory behavior and speed, device-side speech availability, external encyclopedia access, UI and all new code remain unverified until build/device test. General visual understanding, EPUB/DOCX native import, autonomous model training, self-modification and true consciousness are not implemented.
