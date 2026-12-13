@@ -204,8 +204,8 @@ import PDFKit
     func acceptPickedFile(_ url: URL) {
         switch url.pathExtension.lowercased() {
         case "gguf": importModel(url)
-        case "txt","md","pdf","rtf": learnFile(url)
-        default: status="支持 GGUF、PDF、TXT、MD、RTF；备份请通过设置恢复"
+        case "txt","md","pdf","rtf","png","jpg","jpeg","heic","heif","tiff": learnFile(url)
+        default: status="支持 GGUF、PDF、图片、TXT、MD、RTF；备份请通过设置恢复"
         }
     }
     func learnFile(_ url: URL) {
@@ -218,8 +218,9 @@ import PDFKit
                     defer {if scoped {url.stopAccessingSecurityScopedResource()}}
                     let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
                     let ext=url.pathExtension.lowercased()
-                    let limit=ext=="pdf" ? 20_000_000 : 1_000_000
-                    guard size>0,size<=limit else {throw NSError(domain:"GenesisDocument",code:1,userInfo:[NSLocalizedDescriptionKey:"文件为空或过大：PDF限20MB，文本限1MB"])}
+                    let photo=["png","jpg","jpeg","heic","heif","tiff"].contains(ext)
+                    let limit=ext=="pdf" || photo ? 20_000_000 : 1_000_000
+                    guard size>0,size<=limit else {throw NSError(domain:"GenesisDocument",code:1,userInfo:[NSLocalizedDescriptionKey:"文件为空或过大：PDF及图片限20MB，文本限1MB"])}
                     var result:[(String,String)]=[]
                     func split(_ value:String,_ label:String) {
                         let content=String(value.prefix(24000)).trimmingCharacters(in:.whitespacesAndNewlines)
@@ -232,10 +233,15 @@ import PDFKit
                     }
                     if ext=="pdf" {
                         guard let pdf=PDFDocument(url:url),!pdf.isLocked else {throw NSError(domain:"GenesisDocument",code:2,userInfo:[NSLocalizedDescriptionKey:"无法读取或文档受密码保护"])}
+                        var scannedCount=0
                         for p in 0..<min(pdf.pageCount,40) {
                             if result.count>=40 {break}
-                            if let text=pdf.page(at:p)?.string,!text.isEmpty {split(text,"第\(p+1)页")}
+                            guard let page=pdf.page(at:p) else {continue}
+                            if let text=page.string,!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {split(text,"第\(p+1)页")}
+                            else if scannedCount<8 {scannedCount+=1;let text=try DocumentVision.scannedPage(page);split(text,"第\(p+1)页 OCR") }
                         }
+                    } else if photo {
+                        split(try DocumentVision.photo(url),"图片 OCR")
                     } else if ext=="rtf" {
                         let data=try Data(contentsOf:url)
                         let text=try NSAttributedString(data:data,options:[.documentType:NSAttributedString.DocumentType.rtf],documentAttributes:nil)
@@ -247,13 +253,13 @@ import PDFKit
                     return result
                 }.value
                 guard !cancelled else {busy=false;status="已停止读取";return}
-                guard !pieces.isEmpty else {busy=false;status="未提取到文字；扫描版PDF暂不支持OCR";return}
+                guard !pieces.isEmpty else {busy=false;status="未提取到可识别文字；请检查图片清晰度或文档内容";return}
                 var added=0
                 for (label,material) in pieces {
                     if growth.life.enqueue(title:"\(url.lastPathComponent) · \(label)",material:material,source:"\(url.lastPathComponent) · \(label)") {added+=1}
                 }
                 save();busy=false
-                status="已加入 \(added)/\(pieces.count) 段；单次最多40段、PDF前40页，重复或超限内容未加入"
+                status="已加入 \(added)/\(pieces.count) 段；单次最多40段、PDF前40页（最多8个扫描页），重复或超限内容未加入"
             } catch {busy=false;status="读取失败：\(error.localizedDescription)"}
         }
     }
@@ -405,9 +411,26 @@ import PDFKit
         growth.name=cleaned.isEmpty ? "知微" : cleaned
         bot?.systemPrompt=system;save()
     }
+    func addLocalNote(_ text:String) {
+        guard !busy,!storageBlocked else{return}
+        status=growth.addNote(text) ? "笔记已保存":"笔记为空或已达上限";save()
+    }
+    func addLocalTask(_ title:String,due:Date) {
+        guard !busy,!storageBlocked else{return}
+        status=growth.addTask(title,due:due) ? "本地日程已保存":"日程为空或已达上限";save()
+    }
+    func toggleLocalTask(_ id:UUID){guard !busy,!storageBlocked else{return};growth.toggleTask(id);save()}
+    func deleteLocalTask(_ id:UUID){guard !busy,!storageBlocked else{return};growth.deleteTask(id);save()}
+    func deleteLocalNote(_ id:UUID){guard !busy,!storageBlocked else{return};growth.deleteNote(id);save()}
     func send(_ text: String) async {
         let input=text.trimmingCharacters(in:.whitespacesAndNewlines)
         guard let bot, !busy, !storageBlocked, !input.isEmpty else {return}
+        if input.hasPrefix("计算：") || input.hasPrefix("计算:") {
+            let expression=String(input.dropFirst(3))
+            growth.append("你",input)
+            let answer=LocalCalculator.evaluate(expression).map{String(format:"%.12g",$0)} ?? "表达式无效。支持数字、小数、括号及四则运算。"
+            growth.append(growth.name,"本地计算结果："+answer);save();status="本地计算完成";return
+        }
         // Only explicit learning commands initiate a public reference request.
         let prefixes=["联网学习：","联网学习:","学习网络上的知识","你现在就去学习网络上的知识","现在就去学习网络上的知识"]
         if let prefix=prefixes.first(where:{input.hasPrefix($0)}) {
@@ -450,33 +473,45 @@ import PDFKit
         log("自检耗时 \(String(format:"%.1f",bot.lastDuration)) 秒")
         status=correct ? "本地算术自检通过（不代表整体智能水平）" : "自检未通过，请复制诊断日志"
     }
-    func evaluateCapabilities() async {
-        guard let bot, !busy else {return}
-        busy=true;cancelled=false;defer{busy=false;UserDefaults.standard.set(false,forKey:modelRiskKey)}
-        let cases: [(String,String)] = [
-            ("计算 7+5，只输出数字。","12"),
-            ("计算 18-9，只输出数字。","9"),
-            ("从句子「红色苹果，蓝色书包」提取书包颜色，只输出两个汉字。","蓝色"),
-            ("如果所有猫都是动物，小白是一只猫，那么小白是动物吗？只回答是或否。","是")
-        ]
-        let started=Date()
-        let testedModel=activeModel
-        let testedRevision=growth.revision
-        let context="回答策略（仅供参考）："+String(growth.strategy.prefix(160))
+    private let fixedCases:[(String,String)] = [
+        ("计算 7+5，只输出数字。","12"),
+        ("计算 18-9，只输出数字。","9"),
+        ("从句子「红色苹果，蓝色书包」提取书包颜色，只输出两个汉字。","蓝色"),
+        ("如果所有猫都是动物，小白是一只猫，那么小白是动物吗？只回答是或否。","是")
+    ]
+    private func scoreStrategy(_ strategy:String,bot:LocalModel,label:String) async -> Int? {
         var passed=0
-        UserDefaults.standard.set(true,forKey:modelRiskKey)
-        for (i,item) in cases.enumerated() {
-            guard !cancelled,!Task.isCancelled else {status="评估已停止，未保存不完整分数";return}
-            status="正在评估 \(i+1)/\(cases.count)"
+        let context="回答策略（仅供参考）："+String(strategy.prefix(160))
+        for (i,item) in fixedCases.enumerated(){
+            guard !cancelled,!Task.isCancelled else{return nil}
+            status="\(label) \(i+1)/\(fixedCases.count)"
             await bot.respond(to:item.0,context:context,outputLimit:128,deterministic:true)
-            guard !cancelled,!Task.isCancelled else {status="评估已停止，未保存不完整分数";return}
+            guard !cancelled,!Task.isCancelled,bot.lastCode>=0 else{return nil}
             let actual=bot.output.trimmingCharacters(in:.whitespacesAndNewlines)
             let match=actual==item.1
-            if match {passed += 1}
-            log("固定测试 \(i+1)：\(match ? "通过" : "未通过")，返回码 \(bot.lastCode)")
+            if match {passed+=1}
+            log("\(label) \(i+1)：\(match ? "通过":"未通过")")
         }
-        growth.recordCheck(CapabilityCheck(model:testedModel,revision:testedRevision,passed:passed,total:cases.count,seconds:Date().timeIntervalSince(started)))
-        save();status="评估完成：\(passed)/\(cases.count)，仅代表本组固定题"
+        return passed
+    }
+    func evaluateCapabilities() async {
+        guard let bot,!busy,!storageBlocked else{return}
+        busy=true;cancelled=false;defer{busy=false;UserDefaults.standard.set(false,forKey:modelRiskKey)}
+        let started=Date()
+        UserDefaults.standard.set(true,forKey:modelRiskKey)
+        guard let passed=await scoreStrategy(growth.strategy,bot:bot,label:"固定题评估") else {status="评估中断，不保存不完整分数";return}
+        growth.recordCheck(CapabilityCheck(model:activeModel,revision:growth.revision,passed:passed,total:fixedCases.count,seconds:Date().timeIntervalSince(started)))
+        save();status="评估完成：\(passed)/\(fixedCases.count)，仅代表本组固定题"
+    }
+    func comparePendingStrategy() async {
+        guard let bot,!busy,!storageBlocked,!proposal.isEmpty else{return}
+        let candidate=proposal
+        busy=true;cancelled=false;defer{busy=false;UserDefaults.standard.set(false,forKey:modelRiskKey)}
+        UserDefaults.standard.set(true,forKey:modelRiskKey)
+        guard let baseline=await scoreStrategy(growth.strategy,bot:bot,label:"当前策略"),
+              let proposed=await scoreStrategy(candidate,bot:bot,label:"候选策略") else {status="对照试验中断，未更新策略";return}
+        growth.recordTrial(StrategyTrial(model:activeModel,revision:growth.revision,candidate:candidate,baseline:baseline,proposed:proposed,total:fixedCases.count))
+        save();status="对照完成：\(baseline) → \(proposed) / \(fixedCases.count)。需要你决定是否更新。"
     }
     func rateReview(_ id: UUID, remembered: Bool) {
         guard !busy else {return}
@@ -735,12 +770,12 @@ struct Home: View {
                     }
                 }
                 Section("人格 · 模拟状态") {TextField("名字",text:$mind.growth.name).onSubmit{mind.renameAssistant()}.disabled(mind.busy);Text("好奇心 \(mind.growth.curiosity) / 100");Text("温和度 \(mind.growth.warmth) / 100");Text("信心 \(mind.growth.confidence) / 100");Text("成长版本 \(mind.growth.revision)");Text(mind.growth.strategy);HStack{Button("有帮助"){mind.growth.feedback(true);mind.save()};Button("需要改进"){mind.growth.feedback(false);mind.save()}}.buttonStyle(.borderless)}
-                Section("反思与更新") {Button("反思最近对话"){Task{await mind.reflect()}}.disabled(!mind.ready || mind.busy);if !mind.proposal.isEmpty {Text(mind.proposal);Button("确认更新"){mind.accept()};Button("舍弃"){mind.discardProposal()}};Button("回退策略"){mind.rollback()};ForEach(Array(mind.growth.journal.suffix(10).enumerated()),id:\.offset){item in Text(item.element).font(.caption)}}
+                Section("反思与更新") {Button("反思最近对话"){Task{await mind.reflect()}}.disabled(!mind.ready || mind.busy);if !mind.proposal.isEmpty {Text(mind.proposal);Button("对照测试候选策略"){Task{await mind.comparePendingStrategy()}}.disabled(!mind.ready || mind.busy);Button("确认更新"){mind.accept()}.disabled(mind.busy);Button("舍弃"){mind.discardProposal()}};Button("回退策略"){mind.rollback()};ForEach(Array(mind.growth.journal.suffix(10).enumerated()),id:\.offset){item in Text(item.element).font(.caption)}}
             }.navigationTitle("成长中心") }.navigationViewStyle(.stack).tabItem{Label("成长",systemImage:"brain.head.profile")}.tag(1)
             NavigationView { List {
                 Section("添加学习资料") {
                     Button("从文件导入学习资料"){importer=true}.disabled(mind.busy)
-                    Text("PDF支持文字层，暂不支持扫描件识别；每次最多导入40段。").font(.caption)
+                    Text("支持图片文字及扫描PDF本地OCR；每次最多40段、8个扫描页。识别结果需要核对，不理解图片中非文字内容。").font(.caption)
                     TextField("资料标题 / 来源",text:$studyTitle)
                     TextEditor(text:$studyText).frame(minHeight:90)
                     Button("加入学习队列"){mind.addText(studyText,title:studyTitle.isEmpty ? "用户提供资料" : studyTitle);studyText=""}.disabled(mind.busy || studyText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || studyText.count > 6000)
@@ -778,7 +813,7 @@ struct Home: View {
                 }
                 Section("长期记忆 \(mind.growth.memories.count) 条") {
                     TextField("检索长期记忆",text:$memoryQuery)
-                    Button("导入 PDF / TXT / MD / RTF"){importer=true}.disabled(mind.busy)
+                    Button("导入图片 / PDF / TXT / MD / RTF"){importer=true}.disabled(mind.busy)
                     Button("记住最近一条用户消息"){
                         if let last=mind.growth.messages.last(where:{$0.role=="你"}){mind.growth.remember(last.text,source:"用户确认");mind.save()}
                     }.disabled(mind.busy)
@@ -802,6 +837,13 @@ struct Home: View {
                         Button("需要重新复习"){mind.rateReview(item.id,remembered:false)}.disabled(mind.busy)
                         Text("间隔根据你的核对结果调整，不代表模型权重已经学习。").font(.caption)
                     } else {Text("暂无到期的已收录资料")}
+                }
+                Section("本地工具") {NavigationLink("计算器、笔记与日程"){ZhiweiToolsView(mind:mind)}}
+                Section("策略对照试验") {
+                    ForEach(Array(mind.growth.trials.reversed())){trial in
+                        VStack(alignment:.leading){Text("\(trial.model) · 版本 \(trial.revision)");Text("原策略 \(trial.baseline)/\(trial.total) → 候选 \(trial.proposed)/\(trial.total)").font(.headline);Text(trial.candidate).font(.caption)}
+                    }
+                    Text("固定题对照仅供参考；不会自动采用候选策略。").font(.caption)
                 }
                 Section("能力评估") {
                     Button("执行四项本地固定题"){Task{await mind.evaluateCapabilities()}}.disabled(!mind.ready || mind.busy)
