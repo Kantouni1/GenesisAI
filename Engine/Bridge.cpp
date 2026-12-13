@@ -8,6 +8,7 @@
 #include <cstring>
 #include <memory>
 #include <chrono>
+#include <thread>
 struct MindEngine { llama_model * model; std::atomic<bool> cancelled{false}; };
 static std::once_flag init;
 void * genesis_load(const char * path) {
@@ -25,7 +26,11 @@ int genesis_generate(void * h, const char * prompt, char * out, size_t cap, int 
     out[0]=0;
     auto * e = static_cast<MindEngine*>(h);
     if(e->cancelled.load()) return -4;
-    auto params=llama_context_default_params(); params.n_ctx=2048; params.n_batch=256; params.n_ubatch=128; params.n_threads=2; params.n_threads_batch=2;
+    auto params=llama_context_default_params(); params.n_ctx=2048; params.n_batch=128; params.n_ubatch=64;
+    // Keep decode conservative on older iPhones; allow limited parallel prefill.
+    const unsigned cores=std::max(1u,std::thread::hardware_concurrency());
+    params.n_threads=static_cast<int>(std::min(2u,cores));
+    params.n_threads_batch=static_cast<int>(std::min(4u,cores));
     std::unique_ptr<llama_context,decltype(&llama_free)> ctx(llama_init_from_model(e->model,params),llama_free);
     if(!ctx) return -2;
     auto * vocab=llama_model_get_vocab(e->model);
@@ -33,9 +38,9 @@ int genesis_generate(void * h, const char * prompt, char * out, size_t cap, int 
     std::vector<llama_token> tokens(2048-maxOutput-8);
     int n=llama_tokenize(vocab,prompt,(int)strlen(prompt),tokens.data(),(int)tokens.size(),false,true);
     if(n<=0) return -3;
-    for(int i=0;i<n;i+=256) {
+    for(int i=0;i<n;i+=128) {
         if(e->cancelled.load()) return -4;
-        int count=std::min(256,n-i);
+        int count=std::min(128,n-i);
         if(llama_decode(ctx.get(),llama_batch_get_one(tokens.data()+i,count))) return -5;
     }
     std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(llama_sampler_chain_init(llama_sampler_chain_default_params()),llama_sampler_free);
