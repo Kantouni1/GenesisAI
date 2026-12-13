@@ -15,6 +15,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: 初生
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: '仅在你主动使用语音输入时录音。'
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: '使用系统设备端中文语音识别；不启用云端识别。'
         INFOPLIST_KEY_UIFileSharingEnabled: YES
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
         SWIFT_VERSION: '5.0'
