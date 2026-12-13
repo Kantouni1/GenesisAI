@@ -424,13 +424,30 @@ import PDFKit
     func deleteLocalNote(_ id:UUID){guard !busy,!storageBlocked else{return};growth.deleteNote(id);save()}
     func send(_ text: String) async {
         let input=text.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard let bot, !busy, !storageBlocked, !input.isEmpty else {return}
-        if input.hasPrefix("计算：") || input.hasPrefix("计算:") {
-            let expression=String(input.dropFirst(3))
-            growth.append("你",input)
-            let answer=LocalCalculator.evaluate(expression).map{String(format:"%.12g",$0)} ?? "表达式无效。支持数字、小数、括号及四则运算。"
-            growth.append(growth.name,"本地计算结果："+answer);save();status="本地计算完成";return
+        guard !busy,!storageBlocked,!input.isEmpty else{return}
+        if let intent=LocalIntent.parse(input) {
+            switch intent {
+            case .plan: break // Model-generated advice only; never executes tasks.
+            default:
+                growth.append("你",input)
+                let answer:String
+                switch intent {
+                case .calculate(let expression):
+                    answer=LocalCalculator.evaluate(expression).map{"本地计算结果："+String(format:"%.12g",$0)} ?? "表达式无效。支持数字、小数、括号及四则运算。"
+                case .note(let text):
+                    answer=growth.addNote(text) ? "已保存到私人笔记。":"未保存：笔记为空或达到数量上限。"
+                case .today:
+                    let formatter=DateFormatter();formatter.dateStyle = .full;formatter.timeStyle = .short
+                    answer="设备本地时间："+formatter.string(from:Date())
+                case .pendingTasks: answer=growth.pendingTaskSummary()
+                case .plan: return
+                }
+                growth.append(growth.name,answer);save();status="本地工具已执行"
+                if growth.speakReplies == true {speak(answer)}
+                return
+            }
         }
+        guard let bot else {status="请先加载模型；本地计算、笔记和待办仍可使用";return}
         // Only explicit learning commands initiate a public reference request.
         let prefixes=["联网学习：","联网学习:","学习网络上的知识","你现在就去学习网络上的知识","现在就去学习网络上的知识"]
         if let prefix=prefixes.first(where:{input.hasPrefix($0)}) {
@@ -447,8 +464,14 @@ import PDFKit
         let context="\(growth.selfModel)\n建议策略：\(String(growth.strategy.prefix(80)))\n\(facts)"
         growth.append("你",input);growth.suggestMemory(from:input);save()
         let mode=growth.answerMode
+        let request:String
+        let budget:Int32
+        if case .plan(let goal)? = LocalIntent.parse(input) {
+            request="为以下目标制定一份可行计划，包含目标、3到5个步骤、需要的资源、完成标准和风险。只提供建议，不执行、不声称已经完成任务。目标："+String(goal.prefix(700))
+            budget=384
+        } else {request=String(input.prefix(900));budget=mode.budget}
         UserDefaults.standard.set(true,forKey:modelRiskKey)
-        await bot.respond(to:String(input.prefix(900)),context:context+"\n"+mode.guidance,history:history,outputLimit:mode.budget,onProgress:{[weak self] value in
+        await bot.respond(to:request,context:context+"\n"+mode.guidance,history:history,outputLimit:budget,onProgress:{[weak self] value in
             guard let self,!self.cancelled else {return};self.streamingReply=value
         })
         UserDefaults.standard.set(false,forKey:modelRiskKey)
@@ -623,8 +646,8 @@ import PDFKit
     }
 
     func accept() { guard !busy,!storageBlocked else {return}; var next = growth; guard next.improve(proposal) else {return}; do {try backup.save(growth); next.pendingStrategy=nil;try store.save(next); growth = next; proposal = "";status = "策略已更新，可回退"} catch {status = "更新失败：\(error.localizedDescription)"} }
-    func discardProposal() {guard !busy else {return};proposal="";growth.pendingStrategy=nil;save()}
-    func rollback() {guard !busy else {return};do {let old = try backup.load(); growth.strategy = old.strategy; growth.revision += 1; growth.journal.append("已回退策略");save();status = "已回退策略，记忆保留"} catch {status = "没有可用备份"} }
+    func discardProposal() {guard !busy,!storageBlocked else {return};proposal="";growth.pendingStrategy=nil;save()}
+    func rollback() {guard !busy,!storageBlocked else {return};do {let old = try backup.load(); growth.strategy = old.strategy; growth.revision += 1; growth.journal.append("已回退策略");save();status = "已回退策略，记忆保留"} catch {status = "没有可用备份"} }
     var reviewedPendingCount: Int {
         growth.life.queue.filter {item in item.summary != nil && item.approved != true && growth.life.reviewLog.contains(where:{$0.itemID==item.id})}.count
     }
