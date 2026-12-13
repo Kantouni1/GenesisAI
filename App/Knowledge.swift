@@ -9,7 +9,7 @@ extension Growth {
               life.reviewLog.contains(where: {$0.itemID == id}) else {return false}
         let item = life.queue[i]
         life.queue[i].approved = true
-        remember("\(item.title)\n来源：\(item.source)\n摘要（用户批准收录，不代表事实已验证）：\(summary)", source: Self.studySource(id))
+        remember("\(item.title)\n来源：\(item.source)\n原文摘录：\(String(item.material.prefix(600)))\n摘要（用户批准收录，不代表事实已验证）：\(summary)", source: Self.studySource(id))
         journal.append("用户批准收录：\(item.title)")
         if journal.count > 200 {journal.removeFirst(journal.count-200)}
         return true
