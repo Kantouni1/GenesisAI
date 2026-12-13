@@ -14,6 +14,9 @@ jobs:
           bash -n build-engine.sh build-ipa.sh
           test -f App/GenesisApp.swift
           test -f App/ZhiweiInterface.swift
+          test -f App/DocumentVision.swift
+          test -f App/PersonalTools.swift
+          test -f App/ZhiweiToolsView.swift
           test -f Tools/make_icon.py
           test -f Tools/zhiwei-icon.png || { echo 'Approved icon missing: import Tools/zhiwei-icon.png from the approved icon archive'; exit 1; }
           echo '4586257fb251fab89de8780472f8a470f36ee65929f78284dd2e4a41686e8c13  Tools/zhiwei-icon.png' | sha256sum -c -
@@ -32,7 +35,7 @@ jobs:
           command -v xcodegen || brew install xcodegen
       - name: Test core logic
         run: |
-          swiftc App/Growth.swift App/Learning.swift App/Recall.swift App/Knowledge.swift Tests/main.swift -o /tmp/genesis-test
+          swiftc App/Growth.swift App/Learning.swift App/Recall.swift App/Knowledge.swift App/PersonalTools.swift Tests/main.swift -o /tmp/genesis-test
           /tmp/genesis-test
       - name: Build unsigned IPA
         run: bash build-ipa.sh
