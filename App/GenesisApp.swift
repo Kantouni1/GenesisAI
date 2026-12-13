@@ -51,7 +51,21 @@ import PDFKit
         }
         growth.initializeProfile();growth.migrateBrand();proposal=growth.pendingStrategy ?? ""
     }
-    func save() { guard !storageBlocked else {status="记忆写入已暂停，请先恢复备份";return};do { try store.save(growth) } catch { status = "保存失败：\(error.localizedDescription)" } }
+    @Published private(set) var lastSaveError = ""
+    func save() {
+        guard !storageBlocked else {lastSaveError="记忆写入已暂停，请先恢复备份";return}
+        do {try store.save(growth);lastSaveError=""}
+        catch {lastSaveError="保存失败：\(error.localizedDescription)";log(lastSaveError)}
+    }
+    func releaseModel() {
+        guard !busy else {stop();status="已请求停止，任务结束后可释放模型";return}
+        bot=nil;ready=false;currentModelURL=nil;activeModel="未加载";status="模型内存已释放，聊天和知识保留"
+    }
+    func memoryWarning() {
+        log("系统内存警告")
+        if busy {stop();status="系统内存不足，已请求停止当前操作"}
+        else {releaseModel()}
+    }
     private var bundledModel: URL? { Bundle.main.url(forResource:"genesis-model",withExtension:"gguf") }
     private var enhancedModel: URL? { Bundle.main.url(forResource:"genesis-enhanced",withExtension:"gguf") }
     var enhancedAvailable: Bool { enhancedModel != nil }
@@ -264,7 +278,7 @@ import PDFKit
         }
     }
     func exportBackup() {
-        guard !busy else {return}
+        guard !busy,!storageBlocked else {return}
         do {
             try GrowthStore(url:dataBackup).save(growth)
             status="备份已保存至 文件 / 我的 iPhone / 知微 / Genesis-backup.json（含私人对话，请妥善保存）"
@@ -274,7 +288,7 @@ import PDFKit
         guard !busy else {return}
         do {
             let size=try dataBackup.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
-            guard size>0,size<=12_000_000 else {throw NSError(domain:"GenesisBackup",code:1,userInfo:[NSLocalizedDescriptionKey:"备份大小无效"])}
+            guard size>0,size<=64_000_000 else {throw NSError(domain:"GenesisBackup",code:1,userInfo:[NSLocalizedDescriptionKey:"备份大小无效"])}
             var restored=try GrowthStore(url:dataBackup).load()
             guard restored.validateBackup() else {throw NSError(domain:"GenesisBackup",code:2,userInfo:[NSLocalizedDescriptionKey:"备份格式或数据范围无效"])}
             restored.prepareRestoredBackup()
@@ -396,11 +410,11 @@ import PDFKit
         status="多资料比较完成"
     }
     func rememberMessage(_ message: Message) {
-        guard !busy,message.role=="你" else {return}
+        guard !busy,!storageBlocked,message.role=="你" else {return}
         growth.remember(message.text,source:"用户确认");save();status="已记住这条用户消息"
     }
     func rateMessage(_ id: UUID, positive: Bool) {
-        guard !busy else {return}
+        guard !busy,!storageBlocked else {return}
         if growth.rateMessage(id,positive:positive) {
             save();status=positive ? "已记录正面反馈" : "已记录纠正反馈，可在成长中心反思"
         } else {status="此回复已有反馈"}
@@ -471,7 +485,7 @@ import PDFKit
             budget=384
         } else {request=String(input.prefix(900));budget=mode.budget}
         UserDefaults.standard.set(true,forKey:modelRiskKey)
-        await bot.respond(to:request,context:context+"\n"+mode.guidance,history:history,outputLimit:budget,onProgress:{[weak self] value in
+        await bot.respond(to:request,context:context+"\n"+mode.guidance+"\n"+growth.conversationGuidance,history:history,outputLimit:budget,onProgress:{[weak self] value in
             guard let self,!self.cancelled else {return};self.streamingReply=value
         })
         UserDefaults.standard.set(false,forKey:modelRiskKey)
@@ -500,7 +514,11 @@ import PDFKit
         ("计算 7+5，只输出数字。","12"),
         ("计算 18-9，只输出数字。","9"),
         ("从句子「红色苹果，蓝色书包」提取书包颜色，只输出两个汉字。","蓝色"),
-        ("如果所有猫都是动物，小白是一只猫，那么小白是动物吗？只回答是或否。","是")
+        ("如果所有猫都是动物，小白是一只猫，那么小白是动物吗？只回答是或否。","是"),
+        ("计算 6×4，只输出数字。","24"),
+        ("在 3、7、2 中最大的是哪个？只输出数字。","7"),
+        ("把「北京、上海、杭州」中的第二个城市原样输出。","上海"),
+        ("资料中没有提供李明的年龄。能从资料确定年龄吗？只回答能或不能。","不能")
     ]
     private func scoreStrategy(_ strategy:String,bot:LocalModel,label:String) async -> Int? {
         var passed=0
@@ -819,6 +837,7 @@ struct Home: View {
                     }
                 }
                 Section("知识关联") {
+                    NavigationLink("打开知识星图"){KnowledgeGraphView(mind:mind)}
                     ForEach(Array(mind.growth.life.queue.filter{$0.approved == true}.suffix(15).reversed())){item in
                         DisclosureGroup(item.title) {
                             let related=mind.growth.relatedStudyItems(to:item)
@@ -882,6 +901,12 @@ struct Home: View {
                 }
             }.navigationTitle("知识与评估") }.navigationViewStyle(.stack).tabItem{Label("知识",systemImage:"books.vertical")}.tag(2)
             NavigationView { List {
+                Section("交流风格") {
+                    Picker("表达方式",selection:Binding(get:{mind.growth.conversationStyle},set:{mind.growth.conversationStyle=$0;mind.save()})) {
+                        ForEach(ConversationStyle.allCases,id:\.self){style in Text(style.label).tag(style)}
+                    }.pickerStyle(.segmented).disabled(mind.busy || mind.storageBlocked)
+                    Text("交流风格和模拟状态影响回答提示，不改变模型权重。").font(.caption)
+                }
                 Section("回答模式") {
                     Picker("输出详细程度",selection:Binding(get:{mind.growth.answerMode},set:{mind.growth.answerMode=$0;mind.save()})) {
                         ForEach(AnswerMode.allCases,id:\.self){mode in Text(mode.label).tag(mode)}
@@ -901,6 +926,7 @@ struct Home: View {
                     Text("动画遵循系统减少动态效果设置；低电量模式下核心动画停止。").font(.caption)
                 }
                 Section("数据与隐私") {
+                    if !mind.lastSaveError.isEmpty {Text(mind.lastSaveError).foregroundColor(.orange)}
                     if mind.storageBlocked {Text("记忆文件异常，写入已暂停。请恢复有效备份，原文件不会自动覆盖。").foregroundColor(.orange)}
                     Button("导出本地备份"){mind.exportBackup()}.disabled(mind.busy)
                     Button("从知微文件夹恢复备份"){confirmRestore=true}.disabled(mind.busy)
@@ -914,7 +940,7 @@ struct Home: View {
                     Button("复制诊断日志"){UIPasteboard.general.string=mind.diagnosticText}
                     Text("日志仅显示运行状态和自检结果，不包含普通聊天内容。").font(.caption)
                 }
-                Section("本地模型 · 开发版") {Text("当前："+mind.activeModel);if mind.enhancedAvailable {Button("切换增强模型 1.5B"){mind.useEnhancedModel()}.disabled(mind.busy)};Button("切换轻量模型 0.5B"){mind.useBundledModel()}.disabled(mind.busy);Button("直接下载官方模型"){mind.downloadOfficialModel()}.disabled(mind.busy);Button("使用额外导入的模型"){mind.useCustomModel()}.disabled(mind.busy);Button("删除额外模型",role:.destructive){confirmModelRemoval=true}.disabled(mind.busy);Button("导入 / 替换 GGUF"){importer=true}.disabled(mind.busy);Button("从知微文件夹导入"){mind.importFromDocuments()}.disabled(mind.busy);Link("获取 Qwen2.5 0.5B Instruct 模型",destination:URL(string:"https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF")!);Text("无需 API 密钥；模型下载需要网络。")}
+                Section("本地模型") {Button("释放模型内存"){mind.releaseModel()}.disabled(mind.busy || !mind.ready);Button("重新加载模型"){mind.restoreModel()}.disabled(mind.busy || mind.ready);Text("当前："+mind.activeModel);if mind.enhancedAvailable {Button("切换增强模型 1.5B"){mind.useEnhancedModel()}.disabled(mind.busy)};Button("切换轻量模型 0.5B"){mind.useBundledModel()}.disabled(mind.busy);Button("直接下载官方模型"){mind.downloadOfficialModel()}.disabled(mind.busy);Button("使用额外导入的模型"){mind.useCustomModel()}.disabled(mind.busy);Button("删除额外模型",role:.destructive){confirmModelRemoval=true}.disabled(mind.busy);Button("导入 / 替换 GGUF"){importer=true}.disabled(mind.busy);Button("从知微文件夹导入"){mind.importFromDocuments()}.disabled(mind.busy);Link("获取 Qwen2.5 0.5B Instruct 模型",destination:URL(string:"https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF")!);Text("无需 API 密钥；模型下载需要网络。")}
             }.navigationTitle("设置与管理") }.navigationViewStyle(.stack).tabItem{Label("设置",systemImage:"gearshape")}.tag(3)
         }.preferredColorScheme(appearance=="dark" ? .dark : appearance=="light" ? .light : nil).tint(.cyan).sheet(isPresented:$importer) { GenesisDocumentPicker(onPick:{url in importer=false; mind.acceptPickedFile(url)},onCancel:{importer=false}) }.task {mind.restoreModel()}
         .task(id: "\(phase == .active)-\(mind.growth.life.foregroundAuto)") {if phase == .active && mind.growth.life.foregroundAuto {await mind.foregroundStudy()}}
@@ -938,6 +964,7 @@ struct Home: View {
             Button("删除",role:.destructive){mind.removeCustomModel()}
             Button("取消",role:.cancel){}
         }
+        .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)){_ in mind.memoryWarning()}
         .onChange(of:phase){value in if value == .background {voiceInput.stop();mind.stop();mind.save()}}
     }
 }
