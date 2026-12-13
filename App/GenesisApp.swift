@@ -336,6 +336,10 @@ import CryptoKit
                     growth.life.removeTopic(topic);save()
                     await networkStudy(topic)
                 }
+                else if growth.life.claimIdleThought() {
+                    save()
+                    await question()
+                }
             }
         }
     }
@@ -357,7 +361,7 @@ import CryptoKit
     func speak(_ text: String) {if !voice.speak(text) {status = "没有可用的中文系统语音"}}
     func setSpeaking(_ value: Bool) {growth.speakReplies = value;if !value {voice.stop()};save()}
     func stop() {cancelled = true;downloadTask?.cancel();bot?.stop();voice.stop()}
-    func pauseAll() {setAuto(false);setNetworkAuto(false);stop();status="已停止并关闭自动学习"}
+    func pauseAll() {growth.life.idleThinking=false;setAuto(false);setNetworkAuto(false);stop();status="已停止并关闭自动学习与主动思考"}
 }
 struct Home: View {
     @Environment(\.scenePhase) private var phase
@@ -383,6 +387,8 @@ struct Home: View {
                     ProgressView(value: Double(mind.growth.life.affect.valence),total:100)
                     HStack { Text("精力"); Spacer(); Text("\(mind.growth.life.affect.energy)/100") }
                     ProgressView(value: Double(mind.growth.life.affect.energy),total:100)
+                    Text("紧张度 \(mind.growth.life.affect.tension) / 100")
+                    ProgressView(value:Double(mind.growth.life.affect.tension),total:100)
                     Button("休息"){mind.growth.life.affect.rest();mind.growth.recordExperience(.rest,"用户安排休息");mind.save()}.disabled(mind.busy)
                 }
                 Section("联网学习 · 公开百科") {
@@ -397,6 +403,8 @@ struct Home: View {
                 }
                 Section("自主学习") {
                     Button("停止全部自动学习"){mind.pauseAll()}
+                    Toggle("允许主动提出学习问题",isOn:Binding(get:{mind.growth.life.idleThinking == true},set:{value in mind.growth.life.idleThinking=value;mind.save()}))
+                    Text("开启前台自动学习后，空闲且没有其他学习任务时，每天最多自主提出一个问题；问题保存在本地，不会自动联网或执行外部操作。").font(.caption)
                     Toggle("前台自动学习",isOn:Binding(get:{mind.growth.life.foregroundAuto},set:{mind.setAuto($0)}))
                     Text("仅在 App 前台运行时学习资料或已授权的联网计划。每日最多完成6次；每次启用前台循环最多尝试6次。").font(.caption).foregroundStyle(.secondary)
                     HStack { Text("累计学习"); Spacer(); Text("\(mind.growth.life.sessions) 次") }
