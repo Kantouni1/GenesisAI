@@ -104,7 +104,7 @@ struct ZhiweiMetric: View {
         return query.isEmpty ? mind.growth.messages : mind.growth.messages.filter{$0.text.localizedCaseInsensitiveContains(query)}
     }
     private var canSend: Bool {
-        mind.ready && !mind.busy && !voiceInput.listening && !voiceInput.preparing && !input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        mind.ready && !mind.busy && !mind.storageBlocked && !voiceInput.listening && !voiceInput.preparing && !input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
     }
     private func submit() {
         guard canSend else {return}
