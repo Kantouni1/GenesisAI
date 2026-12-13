@@ -338,25 +338,25 @@ import PDFKit
                 busy=false;return reportFailure("未找到对应公开百科条目")
             }
             let source = "https://zh.wikipedia.org/?curid=\(id)"
-            let material = String(extract.prefix(600))
-            if growth.life.queue.contains(where:{$0.source==source && $0.material==material}) {
-                busy=false;status="此资料已在学习队列中";if chat {growth.append(growth.name,status);save()};return true
+            let chars=Array(extract.prefix(deep ? 2400:600))
+            var addedIDs:[UUID]=[]
+            var alreadyPresent=0
+            for start in stride(from:0,to:chars.count,by:600) {
+                let part=String(chars[start..<min(start+600,chars.count)]).trimmingCharacters(in:.whitespacesAndNewlines)
+                if part.isEmpty {continue}
+                if growth.life.queue.contains(where:{$0.source==source && $0.material==part}) {alreadyPresent+=1;continue}
+                let label=start==0 ? page.title : "\(page.title) · 第\(start/600+1)段"
+                if growth.life.enqueue(title:label,material:part,source:source),let id=growth.life.queue.last?.id {addedIDs.append(id)}
             }
-            guard growth.life.enqueue(title:page.title,material:material,source:source),let item=growth.life.queue.last else {
-                busy=false;return reportFailure("学习队列已满或资料无效")
-            }
-            var segments=1
-            if deep {
-                let chars=Array(extract.prefix(2400))
-                for start in stride(from:600,to:chars.count,by:600) {
-                    let part=String(chars[start..<min(start+600,chars.count)])
-                    if growth.life.enqueue(title:"\(page.title) · 第\(start/600+1)段",material:part,source:source){segments+=1}
-                }
+            guard let firstID=addedIDs.first,let item=growth.life.queue.first(where:{$0.id==firstID}) else {
+                busy=false
+                if alreadyPresent>0 {status="已有相关资料，未新增段落（可能达到队列上限）";if chat {growth.append(growth.name,status);save()};return true}
+                return reportFailure("学习队列已满或资料无效")
             }
             save();busy=false
             await study(id:item.id)
             if !cancelled && !Task.isCancelled && growth.life.queue.first(where:{$0.id==item.id})?.summary != nil {await reviewStudy(id:item.id)}
-            if deep && !cancelled {status="已读取并加入\(segments)段资料，其余段落等待学习"}
+            if deep && !cancelled {status="本次新增\(addedIDs.count)段，已有\(alreadyPresent)段；其余新段落等待学习"}
             if chat {
                 let learned=growth.life.queue.first(where:{$0.id==item.id})
                 let report = learned?.summary.map {"已读取《\(page.title)》并完成初步总结：\n\($0)\n来源：\(source)\n请在成长中心查看复核记录并决定是否批准收录。"} ?? "已读取《\(page.title)》并加入学习队列，但摘要尚未完成。\n来源：\(source)"
@@ -429,7 +429,7 @@ import PDFKit
             guard let self,!self.cancelled else {return};self.streamingReply=value
         })
         UserDefaults.standard.set(false,forKey:modelRiskKey)
-        guard !cancelled else {status="已停止";return}
+        guard !cancelled,!Task.isCancelled else {status="已停止";return}
         let answer=bot.output.trimmingCharacters(in:.whitespacesAndNewlines)
         log("对话推理：\(bot.lastDuration.formatted(.number.precision(.fractionLength(1)))) 秒，返回码 \(bot.lastCode)")
         guard !answer.isEmpty,answer != "..." else {status="无有效回复（返回码 \(bot.lastCode)）";return}
