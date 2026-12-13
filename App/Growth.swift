@@ -73,6 +73,34 @@ struct CapabilityCheck: Codable, Identifiable {
     var seconds: Double
 }
 struct Growth: Codable {
+    func validateBackup() -> Bool {
+        let values = [curiosity,warmth,confidence,life.affect.valence,life.affect.energy,life.affect.curiosity,life.affect.tension,profile.patience,profile.carefulness]
+        guard values.allSatisfy({(0...100).contains($0)}),
+              (0...1_000_000).contains(revision),
+              (0...1_000_000).contains(life.sessions),
+              (0...LearningState.dailyLimit).contains(life.dailyCount),
+              name.count <= 120, strategy.count <= 500,
+              messages.count <= 500, memories.count <= 1000, life.queue.count <= 100,
+              life.topics.count <= 20, life.questions.count <= 30, life.reviewLog.count <= 100,
+              profile.experiences.count <= 120, profile.notices.count <= 20, capabilityChecks.count <= 40,
+              journal.count <= 1000 else {return false}
+        guard messages.allSatisfy({$0.role.count <= 120 && $0.text.count <= 20000}),
+              memories.allSatisfy({$0.text.count <= 2000 && $0.source.count <= 500}),
+              life.queue.allSatisfy({$0.material.count <= 2400 && $0.title.count <= 120 && $0.source.count <= 200 && ($0.summary?.count ?? 0) <= 1000 && (-1...4).contains($0.reviewStage ?? -1)}),
+              life.topics.allSatisfy({!$0.isEmpty && $0.count <= 60 && !$0.contains("://") && !$0.contains("@")}),
+              capabilityChecks.allSatisfy({$0.total>0 && $0.passed>=0 && $0.passed<=$0.total && $0.seconds.isFinite && $0.seconds>=0}),
+              Set(messages.map(\.id)).count == messages.count,
+              Set(memories.map(\.id)).count == memories.count,
+              Set(life.queue.map(\.id)).count == life.queue.count else {return false}
+        let counters=[profile.conversations,profile.corrections,profile.positiveFeedback,profile.completedStudies,profile.reviews,profile.approvedKnowledge,profile.reflections]
+        return counters.allSatisfy{(0...1_000_000).contains($0)}
+    }
+    mutating func prepareRestoredBackup() {
+        life.foregroundAuto=false
+        life.networkAuto=false
+        life.idleThinking=false
+        initializeProfile()
+    }
     var capabilityHistory: [CapabilityCheck]? = nil
     var capabilityChecks: [CapabilityCheck] { capabilityHistory ?? [] }
     mutating func recordCheck(_ check: CapabilityCheck) {
@@ -114,7 +142,7 @@ struct Growth: Codable {
         guard !t.isEmpty, !memories.contains(where: {$0.text == t && $0.source == source}) else { return }
         memories.append(Memory(text:t,source:source)); if memories.count > 1000 { memories.removeFirst() }
     }
-    mutating func append(_ role: String, _ text: String) { messages.append(Message(role:role,text:text)); if messages.count > 500 { messages.removeFirst() } }
+    mutating func append(_ role: String, _ text: String) { messages.append(Message(role:String(role.prefix(120)),text:String(text.prefix(20000)))); if messages.count > 500 { messages.removeFirst() } }
     func recall(_ query: String) -> [Memory] {
         RecallIndex.ranked(query, memories: memories.filter { !$0.source.hasPrefix("AI总结·待核实：") })
     }
