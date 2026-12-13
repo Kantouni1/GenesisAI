@@ -29,6 +29,9 @@ struct LearningState: Codable, Equatable {
     var queue: [StudyItem] = []
     var sessions = 0
     var foregroundAuto = false
+    var plannedTopics: [String]? = nil
+    var topics: [String] { plannedTopics ?? [] }
+    var networkAuto: Bool? = nil
     var dailyCount = 0
     var day = ""
     var lastStudy: Date? = nil
@@ -57,6 +60,16 @@ struct LearningState: Codable, Equatable {
         let t = String(text.trimmingCharacters(in:.whitespacesAndNewlines).prefix(800))
         guard !t.isEmpty, t != "...", queue.contains(where: {$0.id == id && $0.summary != nil}), !reviewLog.contains(where: {$0.itemID == id}) else { return false }
         var log = reviewLog; log.append(StudyReview(itemID:id,text:t)); reviews = Array(log.suffix(100)); return true
+    }
+    mutating func planTopic(_ topic: String) -> Bool {
+        let value = topic.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !value.isEmpty, value.count <= 60, !value.contains("://"), !value.contains("@"),
+              !topics.contains(value), topics.count < 20 else {return false}
+        plannedTopics = topics + [value]
+        return true
+    }
+    mutating func removeTopic(_ topic: String) {
+        plannedTopics = topics.filter {$0 != topic}
     }
     mutating func addQuestion(_ question: String) {
         let q = String(question.trimmingCharacters(in:.whitespacesAndNewlines).prefix(250))
