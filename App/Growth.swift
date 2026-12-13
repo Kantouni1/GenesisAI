@@ -167,6 +167,14 @@ struct Growth: Codable {
     func recall(_ query: String) -> [Memory] {
         RecallIndex.ranked(query, memories: memories.filter { !$0.source.hasPrefix("AI总结·待核实：") })
     }
+    func referenceContext(_ query: String) -> String {
+        recall(query).prefix(3).map { memory in
+            if let item=life.queue.first(where:{ $0.approved == true && Self.studySource($0.id) == memory.source }) {
+                return "[\(String(item.title.prefix(55)))] 来源：\(String(item.source.prefix(100)))\n原文摘录：\(RecallIndex.bestExcerpt(item.material,for:query))"
+            }
+            return "用户保存的参考资料（\(String(memory.source.prefix(45)))）：\(RecallIndex.bestExcerpt(memory.text,for:query))"
+        }.joined(separator:"\n")
+    }
     mutating func feedback(_ positive: Bool) {
         confidence = min(100,max(0,confidence + (positive ? 3 : -4)))
         warmth = min(100,max(0,warmth + (positive ? 1 : 0)))
