@@ -17,6 +17,7 @@ jobs:
           test -f App/DocumentVision.swift
           test -f App/PersonalTools.swift
           test -f App/ZhiweiToolsView.swift
+          test -f App/KnowledgeGraphView.swift
           test -f Tools/make_icon.py
           test -f Tools/zhiwei-icon.png || { echo 'Approved icon missing: import Tools/zhiwei-icon.png from the approved icon archive'; exit 1; }
           echo '4586257fb251fab89de8780472f8a470f36ee65929f78284dd2e4a41686e8c13  Tools/zhiwei-icon.png' | sha256sum -c -
@@ -61,6 +62,7 @@ jobs:
           echo "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e  $app/genesis-enhanced.gguf" | shasum -a 256 -c -
           printf '%s\n' 'Qwen2.5-1.5B-Instruct-GGUF, Qwen team, Apache-2.0' "$enhanced/qwen2.5-1.5b-instruct-q4_k_m.gguf" >> "$app/Qwen-model-source.txt"
           (cd .build/offline && zip -q -0 -r ../../dist-offline/GenesisAI-offline-unsigned.ipa Payload)
+          unzip -tq dist-offline/GenesisAI-offline-unsigned.ipa
           shasum -a 256 dist-offline/GenesisAI-offline-unsigned.ipa > dist-offline/SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
