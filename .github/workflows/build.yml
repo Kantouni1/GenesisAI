@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'Tools/zhiwei-icon.png'
+      - '.github/workflows/build.yml'
 concurrency:
   group: zhiwei-release-${{ github.ref }}
   cancel-in-progress: false
@@ -51,7 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           app=.build/app/Build/Products/Release-iphoneos/GenesisAI.app
-          xcrun lipo -verify_arch arm64 "$app/GenesisAI"
+          xcrun lipo "$app/GenesisAI" -verify_arch arm64
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.genesis.localmind
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" = 知微
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = 1.0.0
