@@ -128,3 +128,39 @@ assert(idle.claimIdleThought(at:now.addingTimeInterval(172800)))
 idle.affect.energy = 0
 assert(!idle.claimIdleThought(at:now.addingTimeInterval(345600)))
 print("PASS: experience persistence, bounded notices, simulated affect, profile migration and daily local thinking opt-in")
+
+
+var evaluation = Growth()
+assert(evaluation.capabilityChecks.isEmpty)
+evaluation.recordCheck(CapabilityCheck(model:"Qwen2.5 0.5B",revision:0,passed:5,total:4,seconds:2))
+assert(evaluation.capabilityChecks.isEmpty)
+for i in 0..<45 {
+    evaluation.recordCheck(CapabilityCheck(model:"test model",revision:i,passed:3,total:4,seconds:10))
+}
+assert(evaluation.capabilityChecks.count == 40)
+assert(evaluation.capabilityChecks.first?.revision == 5)
+let evaluationRound = try JSONDecoder().decode(Growth.self,from:JSONEncoder().encode(evaluation))
+assert(evaluationRound.capabilityChecks.last?.revision == 44)
+assert(kLegacy.capabilityChecks.isEmpty)
+var reviewPlan = LearningState()
+let reviewDate = Date(timeIntervalSince1970:1_800_000_000)
+assert(reviewPlan.enqueue(title:"复习测试",material:"地球绕太阳公转",source:"测试"))
+let reviewID = reviewPlan.queue[0].id
+assert(reviewPlan.complete(id:reviewID,summary:"地球公转",at:reviewDate))
+assert(reviewPlan.dueReview(at:reviewDate) == nil)
+assert(!reviewPlan.scheduleReview(id:reviewID,remembered:true,at:reviewDate))
+reviewPlan.queue[0].approved = true
+reviewPlan.queue[0].created = reviewDate
+assert(reviewPlan.dueReview(at:reviewDate)?.id == reviewID)
+assert(reviewPlan.scheduleReview(id:reviewID,remembered:true,at:reviewDate))
+assert(reviewPlan.queue[0].reviewStage == 0)
+assert(reviewPlan.dueReview(at:reviewDate) == nil)
+let reviewNext = reviewPlan.queue[0].nextReview!
+assert(reviewPlan.dueReview(at:reviewNext)?.id == reviewID)
+assert(reviewPlan.scheduleReview(id:reviewID,remembered:true,at:reviewNext))
+assert(reviewPlan.queue[0].reviewStage == 1)
+assert(reviewPlan.scheduleReview(id:reviewID,remembered:false,at:reviewNext))
+assert(reviewPlan.queue[0].reviewStage == 0)
+let reviewRound = try JSONDecoder().decode(LearningState.self,from:JSONEncoder().encode(reviewPlan))
+assert(reviewRound.queue[0].nextReview == reviewPlan.queue[0].nextReview)
+print("PASS: fixed-task evaluation history limits and migration, approved-only review scheduling and persistence")
