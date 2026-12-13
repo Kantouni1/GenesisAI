@@ -11,6 +11,9 @@ import CryptoKit
     @Published var busy = false
     @Published var ready = false
     @Published var proposal = ""
+    @Published var diagnostics: [String] = []
+    private func log(_ text: String) { diagnostics.append("\(DateFormatter.localizedString(from:Date(),dateStyle:.none,timeStyle:.medium)) \(text)"); if diagnostics.count > 30 {diagnostics.removeFirst(diagnostics.count-30)} }
+    var diagnosticText: String { (["GenesisAI 0.5.4", "iOS \(UIDevice.current.systemVersion)", "内存总量 \(ProcessInfo.processInfo.physicalMemory / 1048576) MB", "模型已加载：\(ready ? "是" : "否")", "学习次数：\(growth.life.sessions)"] + diagnostics).joined(separator:"\n") }
     private var bot: LocalModel?
     private let voice = VoicePlayer()
     private var cancelled = false
@@ -30,14 +33,15 @@ import CryptoKit
     func load(url: URL? = nil) {
         guard !busy else {return}
         let target = url ?? model
+        log("加载模型：\(target.lastPathComponent)")
         busy = true; cancelled = false; ready = false; bot = nil
         status = "正在加载本地模型，请保持 App 前台"
         Task {
             let b = await Task.detached(priority:.userInitiated) { LocalModel(from:target) }.value
             busy = false
             if cancelled {status = "已停止加载";return}
-            if let b {b.systemPrompt = system; bot = b; ready = true; status = "本地模型已加载，可以对话"}
-            else {status = "模型加载失败：请检查可用内存或模型格式"}
+            if let b {b.systemPrompt = system; bot = b; ready = true; status = "本地模型已加载，可以对话";log("模型加载成功")}
+            else {status = "模型加载失败：请检查可用内存或模型格式";log(status)}
         }
     }
     func useBundledModel() {
@@ -166,9 +170,10 @@ import CryptoKit
             }
             save();busy=false
             await study(id:item.id)
+            if !cancelled && !Task.isCancelled && growth.life.queue.first(where:{$0.id==item.id})?.summary != nil {await reviewStudy(id:item.id)}
             if chat {
                 let learned=growth.life.queue.first(where:{$0.id==item.id})
-                let report = learned?.summary.map {"已读取《\(page.title)》并完成初步总结：\n\($0)\n来源：\(source)\n请在成长中心复核并批准收录。"} ?? "已读取《\(page.title)》并加入学习队列，但摘要尚未完成。\n来源：\(source)"
+                let report = learned?.summary.map {"已读取《\(page.title)》并完成初步总结：\n\($0)\n来源：\(source)\n请在成长中心查看复核记录并决定是否批准收录。"} ?? "已读取《\(page.title)》并加入学习队列，但摘要尚未完成。\n来源：\(source)"
                 growth.append(growth.name,report);save()
             }
         } catch {
@@ -196,9 +201,22 @@ import CryptoKit
         await bot.respond(to:String(input.prefix(500)),context:context,history:history)
         guard !cancelled else {status="已停止";return}
         let answer=bot.output.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !answer.isEmpty,answer != "..." else {status="无有效回复";return}
+        log("对话推理：\(bot.lastDuration.formatted(.number.precision(.fractionLength(1)))) 秒，返回码 \(bot.lastCode)")
+        guard !answer.isEmpty,answer != "..." else {status="无有效回复（返回码 \(bot.lastCode)）";return}
         growth.append(growth.name,answer);save();status="本地推理完成"
         if growth.speakReplies == true {speak(answer)}
+    }
+    func selfTest() async {
+        guard let bot, !busy else {return}
+        busy=true;cancelled=false;defer{busy=false}
+        status="正在执行本地推理自检"
+        await bot.respond(to:"计算 7+5 的结果。只输出阿拉伯数字，不要输出任何其他内容。")
+        guard !cancelled else {status="自检已停止";return}
+        let answer=bot.output.trimmingCharacters(in:.whitespacesAndNewlines)
+        let correct = answer == "12"
+        log("算术自检：\(correct ? "通过" : "未通过")，回复 \(String(answer.prefix(50)))，返回码 \(bot.lastCode)")
+        log("自检耗时 \(String(format:"%.1f",bot.lastDuration)) 秒")
+        status=correct ? "本地算术自检通过（不代表整体智能水平）" : "自检未通过，请复制诊断日志"
     }
     func reflect() async {
         guard let bot, !busy else {return}; busy = true; cancelled = false; defer {busy = false}
@@ -219,9 +237,9 @@ import CryptoKit
             save(); status = "学习完成，等待复核与批准"
         } else {status = "学习未完成：无有效摘要或已达上限"}
     }
-    func reviewStudy() async {
+    func reviewStudy(id: UUID? = nil) async {
         guard let bot, !busy, let item = growth.life.queue.first(where: { item in
-            item.summary != nil && !growth.life.reviewLog.contains(where: {$0.itemID == item.id})
+            item.summary != nil && (id == nil || id == item.id) && !growth.life.reviewLog.contains(where: {$0.itemID == item.id})
         }) else {return}
         busy = true; cancelled = false; defer {busy = false}
         status = "正在复核：\(item.title)"
@@ -332,7 +350,13 @@ struct Home: View {
                     Text("资料摘要先留在学习队列，经过原文自检并由你批准后才能用于知识检索。旧版未核实摘要也不再自动参与检索。").font(.caption)
                 }
                 Section("长期记忆 \(mind.growth.memories.count) 条") {Button("学习 TXT 文本"){importer=true}.disabled(mind.busy);Button("记住最近一条用户消息"){if let last=mind.growth.messages.last(where:{$0.role=="你"}){mind.growth.remember(last.text,source:"用户确认");mind.save()}};ForEach(mind.growth.memories.suffix(20).reversed()){m in VStack(alignment:.leading){Text(m.text).lineLimit(5);Text(m.source).font(.caption)}}.onDelete{indices in let ids=Array(mind.growth.memories.suffix(20).reversed()).enumerated().filter{indices.contains($0.offset)}.map{$0.element.id};for id in ids {mind.growth.deleteMemory(id)};mind.save()}}
-                Section("本地模型 · V0.5.3") {Button("加载内置模型"){mind.useBundledModel()}.disabled(mind.busy);Button("直接下载官方模型"){mind.downloadOfficialModel()}.disabled(mind.busy);Button("导入 / 替换 GGUF"){importer=true}.disabled(mind.busy);Button("从初生文件夹导入"){mind.importFromDocuments()}.disabled(mind.busy);Link("获取 Qwen2.5 0.5B Instruct 模型",destination:URL(string:"https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF")!);Text("无需 API 密钥；模型下载需要网络。")}
+                Section("运行诊断") {
+                    Button("运行本地算术自检"){Task{await mind.selfTest()}}.disabled(!mind.ready || mind.busy)
+                    Text(mind.diagnosticText).font(.caption.monospaced()).textSelection(.enabled)
+                    Button("复制诊断日志"){UIPasteboard.general.string=mind.diagnosticText}
+                    Text("日志仅显示运行状态和自检结果，不包含普通聊天内容。").font(.caption)
+                }
+                Section("本地模型 · V0.5.4") {Button("加载内置模型"){mind.useBundledModel()}.disabled(mind.busy);Button("直接下载官方模型"){mind.downloadOfficialModel()}.disabled(mind.busy);Button("导入 / 替换 GGUF"){importer=true}.disabled(mind.busy);Button("从初生文件夹导入"){mind.importFromDocuments()}.disabled(mind.busy);Link("获取 Qwen2.5 0.5B Instruct 模型",destination:URL(string:"https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF")!);Text("无需 API 密钥；模型下载需要网络。")}
             }.navigationTitle("成长中心") }.navigationViewStyle(.stack).tabItem{Label("成长",systemImage:"brain.head.profile")}
         }.tint(.cyan).sheet(isPresented:$importer) { GenesisDocumentPicker(onPick:{url in importer=false; mind.acceptPickedFile(url)},onCancel:{importer=false}) }.task {mind.restoreModel()}
         .task(id: "\(phase == .active)-\(mind.growth.life.foregroundAuto)") {if phase == .active && mind.growth.life.foregroundAuto {await mind.foregroundStudy()}}
