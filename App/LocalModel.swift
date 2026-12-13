@@ -31,6 +31,7 @@ final class LocalModel {
         output = ""
         lastCode = 0
         let started = Date()
+        guard !Task.isCancelled else {lastCode = -4;return}
         genesis_prepare(handle)
         let feed=GenerationFeed()
         let reporter: Task<Void,Never>? = onProgress.map { callback in
@@ -51,7 +52,7 @@ final class LocalModel {
             return "<|im_start|>\(role)\n\(clean(String(m.text.prefix(100))))<|im_end|>\n"
         }.joined()
         let prompt = "<|im_start|>system\n\(clean(system))<|im_end|>\n\(recent)<|im_start|>user\n\(clean(input))<|im_end|>\n<|im_start|>assistant\n"
-        let compact = "<|im_start|>system\n\(clean(systemPrompt))\n参考资料：\(clean(String(context.prefix(200))))<|im_end|>\n<|im_start|>user\n\(clean(String(input.prefix(900))))<|im_end|>\n<|im_start|>assistant\n"
+        let compact = "<|im_start|>system\n\(clean(systemPrompt))\n参考资料：\(clean(String(context.prefix(450))))<|im_end|>\n<|im_start|>user\n\(clean(String(input.prefix(900))))<|im_end|>\n<|im_start|>assistant\n"
         let result: (String, Int32) = await withCheckedContinuation { continuation in
             worker.async { [self] in
                 var bytes = [CChar](repeating:0,count:16384)
