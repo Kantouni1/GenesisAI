@@ -4,47 +4,71 @@ import UIKit
 
 // Animation is tied to actual app state. Idle and reduced-motion states draw
 // a static illustration, and background scenes stop scheduling frames.
+enum CorePhase {
+    case offline, idle, thinking, learning, listening
+    var tint:Color {
+        switch self {
+        case .offline:return .gray
+        case .idle:return Color(red:0.48,green:0.53,blue:0.96)
+        case .thinking:return Color(red:0.27,green:0.76,blue:1)
+        case .learning:return Color(red:0.66,green:0.40,blue:0.96)
+        case .listening:return Color(red:0.40,green:0.88,blue:0.85)
+        }
+    }
+    static func state(ready:Bool,busy:Bool,status:String,listening:Bool=false)->CorePhase {
+        if listening{return .listening}
+        if busy{return ["学习","资料","读取","复核","比较"].contains(where:{status.contains($0)}) ? .learning : .thinking}
+        return ready ? .idle:.offline
+    }
+}
 struct ZhiweiCore: View {
-    let active: Bool
-    let ready: Bool
-    var compact = false
+    let state:CorePhase
+    var compact=false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
-    @Environment(\.colorScheme) private var scheme
-    private var animate: Bool {active && !reduceMotion && phase == .active && !ProcessInfo.processInfo.isLowPowerModeEnabled}
-    var body: some View {
-        TimelineView(.animation(minimumInterval:1.0/20.0,paused:!animate)) { timeline in
-            Canvas { context,size in
-                let t = animate ? timeline.date.timeIntervalSinceReferenceDate : 0.0
-                let center = CGPoint(x:size.width/2,y:size.height/2)
-                let r = min(size.width,size.height)*0.34
-                let tint: Color = ready ? .cyan : .gray
-                let halo = Path(ellipseIn:CGRect(x:center.x-r*1.35,y:center.y-r*1.35,width:r*2.7,height:r*2.7))
-                context.fill(halo,with:.radialGradient(Gradient(colors:[tint.opacity(scheme == .dark ? 0.22 : 0.15),tint.opacity(0)]),center:center,startRadius:0,endRadius:r*1.35))
+    private var animate:Bool {
+        state != .offline && state != .idle && !reduceMotion && phase == .active &&
+        !ProcessInfo.processInfo.isLowPowerModeEnabled &&
+        ProcessInfo.processInfo.thermalState != .serious && ProcessInfo.processInfo.thermalState != .critical
+    }
+    var body:some View {
+        TimelineView(.animation(minimumInterval:1.0/20,paused:!animate)){timeline in
+            Canvas{context,size in
+                let t=animate ? timeline.date.timeIntervalSinceReferenceDate:0
+                let center=CGPoint(x:size.width/2,y:size.height/2)
+                let r=min(size.width,size.height)*0.37
+                let tint=state.tint
+                let purple=Color(red:0.65,green:0.39,blue:0.95)
+                let halo=Path(ellipseIn:CGRect(x:center.x-r*1.3,y:center.y-r*1.3,width:r*2.6,height:r*2.6))
+                context.fill(halo,with:.radialGradient(Gradient(colors:[tint.opacity(0.24),purple.opacity(0.06),.clear]),center:center,startRadius:0,endRadius:r*1.3))
                 for ring in 0..<3 {
-                    let radius = r*CGFloat(0.68+Double(ring)*0.18)
-                    let circle=Path(ellipseIn:CGRect(x:center.x-radius,y:center.y-radius,width:radius*2,height:radius*2))
-                    context.stroke(circle,with:.color(tint.opacity(0.20+Double(ring)*0.09)),style:StrokeStyle(lineWidth:1,dash:ring==2 ? [2,5] : []))
-                    let angle=t*Double(ring+1)*0.55+Double(ring)*2.1
-                    let point=CGPoint(x:center.x+radius*CGFloat(cos(angle)),y:center.y+radius*CGFloat(sin(angle)))
-                    let dot=Path(ellipseIn:CGRect(x:point.x-2.5,y:point.y-2.5,width:5,height:5))
-                    context.fill(dot,with:.color(tint))
+                    let angle=Double(ring)*1.05+t*(ring==1 ? -0.18:0.12)
+                    let rx=r*CGFloat(0.76+Double(ring)*0.12)
+                    let ry=rx*0.40
+                    func point(_ a:Double)->CGPoint {
+                        let x=rx*CGFloat(cos(a)),y=ry*CGFloat(sin(a))
+                        return CGPoint(x:center.x+x*CGFloat(cos(angle))-y*CGFloat(sin(angle)),y:center.y+x*CGFloat(sin(angle))+y*CGFloat(cos(angle)))
+                    }
+                    var orbit=Path();orbit.move(to:point(0))
+                    for i in 1...48 {orbit.addLine(to:point(Double(i)*2*Double.pi/48))}
+                    context.stroke(orbit,with:.color((ring==1 ? purple:tint).opacity(0.55)),style:StrokeStyle(lineWidth:compact ? 0.7:1.1,dash:ring==2 ? [2,4]:[]))
+                    let p=point(t*Double(ring+1)*0.7+Double(ring))
+                    let d:CGFloat=compact ? 2:3
+                    context.fill(Path(ellipseIn:CGRect(x:p.x-d/2,y:p.y-d/2,width:d,height:d)),with:.color(.white.opacity(0.9)))
                 }
-                let pulse=animate ? 0.90+0.08*sin(t*2.4) : 0.90
-                let inner=r*CGFloat(pulse)*0.50
-                let nucleus=Path(ellipseIn:CGRect(x:center.x-inner,y:center.y-inner,width:inner*2,height:inner*2))
-                context.fill(nucleus,with:.radialGradient(Gradient(colors:[Color.white,tint.opacity(0.8),tint.opacity(0.08)]),center:center,startRadius:0,endRadius:inner))
-                var diamond=Path()
-                diamond.move(to:CGPoint(x:center.x,y:center.y-inner*0.63))
-                diamond.addLine(to:CGPoint(x:center.x+inner*0.39,y:center.y))
-                diamond.addLine(to:CGPoint(x:center.x,y:center.y+inner*0.63))
-                diamond.addLine(to:CGPoint(x:center.x-inner*0.39,y:center.y))
-                diamond.closeSubpath()
-                context.stroke(diamond,with:.color(.white.opacity(0.82)),lineWidth:1.4)
+                let pulse:CGFloat=animate ? CGFloat(1+0.035*sin(t*2)):1
+                let h=r*0.82*pulse,w=r*0.32*pulse
+                let top=CGPoint(x:center.x,y:center.y-h),bottom=CGPoint(x:center.x,y:center.y+h)
+                let left=CGPoint(x:center.x-w,y:center.y),right=CGPoint(x:center.x+w,y:center.y)
+                var gem=Path();gem.move(to:top);gem.addLines([right,bottom,left,top])
+                context.fill(gem,with:.linearGradient(Gradient(colors:[.white.opacity(0.88),tint,purple.opacity(0.70)]),startPoint:top,endPoint:bottom))
+                var facet=Path();facet.move(to:top);facet.addLines([center,left,top])
+                context.fill(facet,with:.color(.white.opacity(0.38)))
+                var facet2=Path();facet2.move(to:bottom);facet2.addLines([center,right,bottom])
+                context.fill(facet2,with:.color(purple.opacity(0.6)))
+                context.stroke(gem,with:.color(.white.opacity(0.75)),lineWidth:0.8)
             }
-        }
-        .frame(width:compact ? 58:148,height:compact ? 58:148)
-        .accessibilityHidden(true)
+        }.frame(width:compact ? 58:148,height:compact ? 58:148).accessibilityHidden(true)
     }
 }
 
@@ -67,7 +91,7 @@ struct ZhiweiMetric: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         VStack(spacing:10) {
-            ZhiweiCore(active:mind.busy,ready:mind.ready)
+            ZhiweiCore(state:CorePhase.state(ready:mind.ready,busy:mind.busy,status:mind.status))
             Text(mind.growth.name).font(.title.bold())
             Text(mind.growth.life.affect.label+" · "+mind.activeModel)
                 .font(.caption).foregroundColor(.secondary).multilineTextAlignment(.center)
@@ -103,8 +127,13 @@ struct ZhiweiMetric: View {
         let query=search.trimmingCharacters(in:.whitespacesAndNewlines)
         return query.isEmpty ? mind.growth.messages : mind.growth.messages.filter{$0.text.localizedCaseInsensitiveContains(query)}
     }
+    private var canRunWithoutModel:Bool {
+        guard let intent=LocalIntent.parse(input) else{return false}
+        if case .plan = intent {return false}
+        return true
+    }
     private var canSend: Bool {
-        mind.ready && !mind.busy && !mind.storageBlocked && !voiceInput.listening && !voiceInput.preparing && !input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        (mind.ready || canRunWithoutModel) && !mind.busy && !mind.storageBlocked && !voiceInput.listening && !voiceInput.preparing && !input.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
     }
     private func submit() {
         guard canSend else {return}
@@ -163,7 +192,7 @@ struct ZhiweiMetric: View {
     }
     private var header: some View {
         HStack(spacing:9) {
-            ZhiweiCore(active:mind.busy,ready:mind.ready,compact:true)
+            ZhiweiCore(state:CorePhase.state(ready:mind.ready,busy:mind.busy,status:mind.status,listening:voiceInput.listening),compact:true)
             VStack(alignment:.leading,spacing:3) {
                 Text(mind.growth.name).font(.title2.bold())
                 Text(mind.activeModel+" · "+mind.growth.life.affect.label).font(.caption).foregroundColor(.secondary)
@@ -178,13 +207,14 @@ struct ZhiweiMetric: View {
     }
     private var welcome: some View {
         VStack(spacing:14) {
-            ZhiweiCore(active:mind.busy,ready:mind.ready)
+            ZhiweiCore(state:CorePhase.state(ready:mind.ready,busy:mind.busy,status:mind.status,listening:voiceInput.listening))
             Text("你好，我是"+mind.growth.name).font(.title2.bold())
             Text("你的本地知识伙伴").font(.subheadline).foregroundColor(.secondary)
             HStack(spacing:8) {
                 Button {selectedTab=1} label:{Label("成长计划",systemImage:"sparkles")}
                 Button {selectedTab=2} label:{Label("知识资料",systemImage:"books.vertical")}
             }.buttonStyle(.bordered)
+            Button {input="制定计划："} label:{Label("制定计划",systemImage:"list.bullet.rectangle")}.font(.caption)
             Button {input="请介绍你的能力和限制"} label:{Label("了解我的能力",systemImage:"questionmark.circle")}.font(.caption)
         }.frame(maxWidth:.infinity).padding(.vertical,16)
     }
