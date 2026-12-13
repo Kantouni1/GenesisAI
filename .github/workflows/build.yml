@@ -47,6 +47,10 @@ jobs:
           echo "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db  $app/genesis-model.gguf" | shasum -a 256 -c -
           curl --fail --location --retry 2 "$base/LICENSE" -o "$app/Qwen-LICENSE.txt" || curl --fail --location --retry 2 https://www.apache.org/licenses/LICENSE-2.0.txt -o "$app/Qwen-LICENSE.txt"
           printf '%s\n' 'Qwen2.5-0.5B-Instruct-GGUF, Qwen team, Apache-2.0' "$base/qwen2.5-0.5b-instruct-q4_k_m.gguf" > "$app/Qwen-model-source.txt"
+          enhanced=https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/dd26da440ef0330c47919d1ecae0966d24022222
+          curl --fail --location --retry 3 --connect-timeout 30 --max-time 900 "$enhanced/qwen2.5-1.5b-instruct-q4_k_m.gguf" -o "$app/genesis-enhanced.gguf"
+          echo "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e  $app/genesis-enhanced.gguf" | shasum -a 256 -c -
+          printf '%s\n' 'Qwen2.5-1.5B-Instruct-GGUF, Qwen team, Apache-2.0' "$enhanced/qwen2.5-1.5b-instruct-q4_k_m.gguf" >> "$app/Qwen-model-source.txt"
           (cd .build/offline && zip -q -0 -r ../../dist-offline/GenesisAI-offline-unsigned.ipa Payload)
           shasum -a 256 dist-offline/GenesisAI-offline-unsigned.ipa > dist-offline/SHA256.txt
       - uses: actions/upload-artifact@v4
