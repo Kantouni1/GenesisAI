@@ -13,6 +13,7 @@ targets:
         CURRENT_PROJECT_VERSION: '10'
         PRODUCT_BUNDLE_IDENTIFIER: com.genesis.localmind
         GENERATE_INFOPLIST_FILE: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_CFBundleDisplayName: 知微
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSMicrophoneUsageDescription: '仅在你主动使用语音输入时录音。'
