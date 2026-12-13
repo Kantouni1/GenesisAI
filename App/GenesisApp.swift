@@ -233,9 +233,8 @@ import PDFKit
             let size=try dataBackup.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
             guard size>0,size<=12_000_000 else {throw NSError(domain:"GenesisBackup",code:1,userInfo:[NSLocalizedDescriptionKey:"备份大小无效"])}
             var restored=try GrowthStore(url:dataBackup).load()
-            guard restored.messages.count<=500,restored.memories.count<=1000,restored.life.queue.count<=100,restored.life.topics.count<=20 else {throw NSError(domain:"GenesisBackup",code:2,userInfo:[NSLocalizedDescriptionKey:"备份超出数据限制"])}
-            restored.life.foregroundAuto=false;restored.life.networkAuto=false;restored.life.idleThinking=false
-            restored.initializeProfile()
+            guard restored.validateBackup() else {throw NSError(domain:"GenesisBackup",code:2,userInfo:[NSLocalizedDescriptionKey:"备份格式或数据范围无效"])}
+            restored.prepareRestoredBackup()
             try GrowthStore(url:documents.appendingPathComponent("Genesis-before-restore.json")).save(growth)
             try store.save(restored)
             growth=restored;proposal=""
@@ -433,6 +432,20 @@ import PDFKit
         if before != growth.life.questions {growth.recordExperience(.question,"已提出一个待确认的学习问题")};save();status = "已生成学习问题"
     }
     func setAuto(_ enabled:Bool) {growth.life.foregroundAuto = enabled;save()}
+    func startStarterPlan() {
+        guard !busy else {return}
+        // Explicit opt-in for a fixed set of public general-education topics.
+        let subjects = ["人工智能","逻辑","科学方法","天文学","地球科学","生态学","数学","语言学","历史学","哲学"]
+        var added=0
+        for topic in subjects {
+            if growth.life.planTopic(topic) {added+=1}
+        }
+        growth.life.networkAuto=true
+        growth.life.foregroundAuto=true
+        growth.life.idleThinking=true
+        save()
+        status="已启用前台学习计划，新增\(added)个公开主题；可随时停止"
+    }
     func planNetworkTopic(_ topic: String) {
         guard !busy else {return}
         status = growth.life.planTopic(topic) ? "已加入学习计划" : "主题为空、重复或超过计划限制"
@@ -493,6 +506,7 @@ struct Home: View {
     @State private var studyTitle = ""
     @State private var networkTopic = "人工智能"
     @State private var memoryQuery = ""
+    @State private var confirmStarterPlan = false
     @State private var confirmRestore = false
     @State private var confirmClear = false
     @State private var confirmModelRemoval = false
@@ -568,6 +582,8 @@ struct Home: View {
                     Button("休息"){mind.growth.life.affect.rest();mind.growth.recordExperience(.rest,"用户安排休息");mind.save()}.disabled(mind.busy)
                 }
                 Section("联网学习 · 公开百科") {
+                    Button("一键开始基础知识学习计划"){confirmStarterPlan=true}.buttonStyle(.borderedProminent).disabled(mind.busy)
+                    Text("预设公开主题：人工智能、逻辑、科学方法、天文、地球、生态、数学、语言、历史、哲学。启用后仅在前台按计划学习。").font(.caption)
                     TextField("学习主题",text:$networkTopic)
                     Button("加入自主学习计划"){mind.planNetworkTopic(networkTopic)}.disabled(mind.busy)
                     Toggle("允许按计划自动联网",isOn:Binding(get:{mind.growth.life.networkAuto == true},set:{mind.setNetworkAuto($0)}))
@@ -693,6 +709,10 @@ struct Home: View {
             }.navigationTitle("设置与管理") }.navigationViewStyle(.stack).tabItem{Label("设置",systemImage:"gearshape")}
         }.tint(.cyan).sheet(isPresented:$importer) { GenesisDocumentPicker(onPick:{url in importer=false; mind.acceptPickedFile(url)},onCancel:{importer=false}) }.task {mind.restoreModel()}
         .task(id: "\(phase == .active)-\(mind.growth.life.foregroundAuto)") {if phase == .active && mind.growth.life.foregroundAuto {await mind.foregroundStudy()}}
+        .confirmationDialog("启用公开知识联网学习？",isPresented:$confirmStarterPlan,titleVisibility:.visible) {
+            Button("启用学习计划"){mind.startStarterPlan()}
+            Button("取消",role:.cancel){}
+        }
         .confirmationDialog("恢复会替换当前记忆和聊天",isPresented:$confirmRestore,titleVisibility:.visible) {
             Button("恢复并备份当前数据",role:.destructive){mind.restoreBackup()}
             Button("取消",role:.cancel){}
