@@ -128,6 +128,15 @@ struct ZhiweiMetric: View {
                         if mind.growth.messages.isEmpty {welcome}
                         else if visibleMessages.isEmpty {Text("没有匹配的对话").foregroundColor(.secondary).padding()}
                         ForEach(visibleMessages){message in bubble(message).id(message.id)}
+                        if !mind.streamingReply.isEmpty && search.isEmpty {
+                            HStack {
+                                VStack(alignment:.leading,spacing:6) {
+                                    Text(mind.growth.name+" · 正在生成").font(.caption).foregroundColor(.secondary)
+                                    Text(mind.streamingReply).textSelection(.enabled)
+                                }.padding(12).background(Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:16))
+                                Spacer(minLength:24)
+                            }
+                        }
                         if mind.busy && search.isEmpty {
                             HStack(spacing:8){
                                 ProgressView()
@@ -141,9 +150,14 @@ struct ZhiweiMetric: View {
                     if search.isEmpty {
                         withAnimation(reduceMotion ? nil : .easeOut(duration:0.22)){proxy.scrollTo("chat-end",anchor:.bottom)}
                     }
+                }.onChange(of:mind.streamingReply.count){_ in
+                    if search.isEmpty {proxy.scrollTo("chat-end",anchor:.bottom)}
                 }.onAppear {proxy.scrollTo("chat-end",anchor:.bottom)}
             }
             if !mind.ready {modelControls}
+            if let notice=mind.growth.profile.notices.last {
+                Button {selectedTab=1} label:{HStack {Image(systemName:"bell.badge");Text(notice.text).lineLimit(1);Spacer();Image(systemName:"chevron.right")}.font(.caption)}.padding(.horizontal,12)
+            }
             composer
         }
     }
@@ -211,6 +225,7 @@ struct ZhiweiMetric: View {
             HStack {
                 Toggle("朗读回复",isOn:Binding(get:{mind.growth.speakReplies == true},set:{mind.setSpeaking($0)})).font(.caption)
                 Spacer()
+                Menu {ForEach(AnswerMode.allCases,id:\.self){mode in Button(mode.label){mind.growth.answerMode=mode;mind.save()}}} label:{Label(mind.growth.answerMode.label,systemImage:"slider.horizontal.3")}.font(.caption).disabled(mind.busy)
                 if mind.growth.messages.last?.role=="你",!mind.busy {
                     Button("重新发送"){if let last=mind.growth.messages.last{input=last.text}}.font(.caption)
                 }
