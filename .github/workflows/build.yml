@@ -37,3 +37,23 @@ jobs:
           name: GenesisAI-iOS15.5-unsigned
           path: dist/
           if-no-files-found: error
+
+      - name: Package offline edition with official model
+        run: |
+          set -euo pipefail
+          mkdir -p .build/offline dist-offline
+          unzip -q dist/GenesisAI-unsigned.ipa -d .build/offline
+          app=.build/offline/Payload/GenesisAI.app
+          base=https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/df5bf01389a39c743ab467d734bf501681e041c5
+          curl --fail --location --retry 3 --connect-timeout 30 --max-time 600 "$base/qwen2.5-0.5b-instruct-q4_k_m.gguf" -o "$app/genesis-model.gguf"
+          echo "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db  $app/genesis-model.gguf" | shasum -a 256 -c -
+          curl --fail --location --retry 2 "$base/LICENSE" -o "$app/Qwen-LICENSE.txt" || curl --fail --location --retry 2 https://www.apache.org/licenses/LICENSE-2.0.txt -o "$app/Qwen-LICENSE.txt"
+          printf '%s\n' 'Qwen2.5-0.5B-Instruct-GGUF, Qwen team, Apache-2.0' "$base/qwen2.5-0.5b-instruct-q4_k_m.gguf" > "$app/Qwen-model-source.txt"
+          (cd .build/offline && zip -q -0 -r ../../dist-offline/GenesisAI-offline-unsigned.ipa Payload)
+          shasum -a 256 dist-offline/GenesisAI-offline-unsigned.ipa > dist-offline/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GenesisAI-iOS15.5-offline-with-model
+          path: dist-offline/
+          compression-level: 0
+          if-no-files-found: error
