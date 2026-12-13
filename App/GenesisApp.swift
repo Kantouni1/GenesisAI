@@ -677,7 +677,7 @@ import PDFKit
         save();status = "已添加 \(count) 段资料，重复或超限内容未加入"
     }
     func stopSpeech() {voice.stop()}
-    func speak(_ text: String) {if !voice.speak(text) {status = "没有可用的中文系统语音"}}
+    func speak(_ text: String) {if !voice.speak(text,valence:growth.life.affect.valence,energy:growth.life.affect.energy,expressive:UserDefaults.standard.bool(forKey:"zhiwei.expressiveSpeech")) {status = "没有可用的中文系统语音"}}
     func setSpeaking(_ value: Bool) {growth.speakReplies = value;if !value {voice.stop()};save()}
     func stop() {cancelled = true;networkTask?.cancel();downloadTask?.cancel();bot?.stop();voice.stop()}
     func pauseAll() {growth.life.idleThinking=false;setAuto(false);setNetworkAuto(false);stop();status="已停止并关闭自动学习与主动思考"}
@@ -688,6 +688,7 @@ struct Home: View {
     @StateObject private var voiceInput = VoiceInput()
     @State private var input = ""
     @State private var selectedTab = 0
+    @AppStorage("zhiwei.expressiveSpeech") private var expressiveSpeech = false
     @AppStorage("zhiwei.appearance") private var appearance = "system"
     @State private var importer = false
     @State private var studyText = ""
@@ -886,6 +887,10 @@ struct Home: View {
                         ForEach(AnswerMode.allCases,id:\.self){mode in Text(mode.label).tag(mode)}
                     }.pickerStyle(.segmented).disabled(mind.busy)
                     Text("详细模式增加输出预算，不代表使用了更大的模型。").font(.caption)
+                }
+                Section("语音表现") {
+                    Toggle("模拟情绪语调",isOn:$expressiveSpeech)
+                    Text("仅调整系统朗读的音高和语速，不代表真实情绪。").font(.caption)
                 }
                 Section("外观") {
                     Picker("主题",selection:$appearance) {
