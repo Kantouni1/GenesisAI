@@ -17,4 +17,5 @@ mkdir -p Vendor/include
 cp .build/llama/include/*.h .build/llama/ggml/include/*.h Vendor/include/
 find .build/device -name '*.a' -print | while IFS= read -r f; do printf '%s\n' "$f"; done > .build/libraries.txt
 xcrun libtool -static -o Vendor/libgenesisllama.a -filelist .build/libraries.txt
+python3 Tools/make_icon.py
 xcodegen generate
