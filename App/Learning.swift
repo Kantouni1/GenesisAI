@@ -24,6 +24,8 @@ struct StudyItem: Codable, Identifiable, Equatable {
     var summary: String? = nil
     var approved: Bool? = nil
     var created = Date()
+    var nextReview: Date? = nil
+    var reviewStage: Int? = nil
 }
 struct LearningState: Codable, Equatable {
     var reviews: [StudyReview]? = nil
@@ -66,6 +68,18 @@ struct LearningState: Codable, Equatable {
         let t = String(text.trimmingCharacters(in:.whitespacesAndNewlines).prefix(800))
         guard !t.isEmpty, t != "...", queue.contains(where: {$0.id == id && $0.summary != nil}), !reviewLog.contains(where: {$0.itemID == id}) else { return false }
         var log = reviewLog; log.append(StudyReview(itemID:id,text:t)); reviews = Array(log.suffix(100)); return true
+    }
+    func dueReview(at now: Date = Date()) -> StudyItem? {
+        queue.filter { $0.approved == true && $0.summary != nil && ($0.nextReview ?? $0.created) <= now }
+            .sorted { ($0.nextReview ?? $0.created) < ($1.nextReview ?? $1.created) }.first
+    }
+    mutating func scheduleReview(id: UUID, remembered: Bool, at now: Date = Date()) -> Bool {
+        guard let i = queue.firstIndex(where:{$0.id == id && $0.approved == true && $0.summary != nil}) else {return false}
+        let intervals = [1,3,7,14,30]
+        let stage = remembered ? min(intervals.count-1,max(-1,queue[i].reviewStage ?? -1)+1) : 0
+        queue[i].reviewStage = stage
+        queue[i].nextReview = Calendar.current.date(byAdding:.day,value:intervals[stage],to:now) ?? now.addingTimeInterval(Double(intervals[stage])*86400)
+        return true
     }
     mutating func claimIdleThought(at now: Date = Date()) -> Bool {
         guard foregroundAuto, idleThinking == true, affect.energy >= 25 else {return false}
