@@ -2,7 +2,86 @@ import Foundation
 
 struct Message: Codable, Identifiable { var id = UUID(); var role: String; var text: String }
 struct Memory: Codable, Identifiable { var id = UUID(); var text: String; var source: String; var date = Date() }
+enum ExperienceKind: String, Codable {
+    case conversation, correction, positiveFeedback, study, review, knowledge, rest, strategy, question
+    var label: String {
+        switch self {
+        case .conversation: return "交流"
+        case .correction: return "纠正"
+        case .positiveFeedback: return "正面反馈"
+        case .study: return "学习"
+        case .review: return "复核"
+        case .knowledge: return "知识收录"
+        case .rest: return "休息"
+        case .strategy: return "策略更新"
+        case .question: return "提出问题"
+        }
+    }
+}
+struct Experience: Codable, Identifiable {
+    var id = UUID()
+    var kind: ExperienceKind
+    var detail: String
+    var date = Date()
+}
+struct MindNotice: Codable, Identifiable {
+    var id = UUID()
+    var text: String
+    var date = Date()
+}
+struct MindProfile: Codable {
+    var started = Date()
+    var conversations = 0
+    var corrections = 0
+    var positiveFeedback = 0
+    var completedStudies = 0
+    var reviews = 0
+    var approvedKnowledge = 0
+    var reflections = 0
+    var patience = 55
+    var carefulness = 60
+    var experiences: [Experience] = []
+    var notices: [MindNotice] = []
+    var proactiveEnabled = false
+    mutating func record(_ kind: ExperienceKind, _ detail: String) {
+        let text = String(detail.trimmingCharacters(in:.whitespacesAndNewlines).prefix(160))
+        switch kind {
+        case .conversation: conversations += 1
+        case .correction: corrections += 1; carefulness = min(100,carefulness+2); patience = min(100,patience+1)
+        case .positiveFeedback: positiveFeedback += 1; patience = min(100,patience+1)
+        case .study: completedStudies += 1
+        case .review: reviews += 1; carefulness = min(100,carefulness+1)
+        case .knowledge: approvedKnowledge += 1
+        case .strategy: reflections += 1
+        case .rest,.question: break
+        }
+        experiences.append(Experience(kind:kind,detail:text))
+        experiences = Array(experiences.suffix(120))
+        if proactiveEnabled && [.study,.review,.knowledge,.question].contains(kind) {
+            notices.append(MindNotice(text:kind.label+"："+text))
+            notices = Array(notices.suffix(20))
+        }
+    }
+}
 struct Growth: Codable {
+    var profileData: MindProfile? = nil
+    var profile: MindProfile { get { profileData ?? MindProfile() } set { profileData = newValue } }
+    mutating func initializeProfile() {
+        guard profileData == nil else {return}
+        var p = MindProfile()
+        p.conversations = messages.filter{$0.role != "你"}.count
+        p.completedStudies = life.sessions
+        p.reviews = life.reviewLog.count
+        p.approvedKnowledge = life.queue.filter{$0.approved == true}.count
+        profileData = p
+    }
+    mutating func recordExperience(_ kind: ExperienceKind, _ detail: String) {
+        initializeProfile()
+        profile.record(kind,detail)
+    }
+    var selfModel: String {
+        "名称：\(name)；模拟人格：好奇\(curiosity)，温和\(warmth)，耐心\(profile.patience)，谨慎\(profile.carefulness)；模拟情绪：\(life.affect.label)；累计回复\(profile.conversations)，学习\(life.sessions)，知识\(memories.count)条，策略版本\(revision)。能力：本地文本推理、知识检索；联网学习须授权；不能自行改写程序，不具备已证实的意识。"
+    }
     var learning: LearningState? = nil
     var life: LearningState { get { learning ?? LearningState() } set { learning = newValue } }
     var name = "初生"
@@ -28,12 +107,13 @@ struct Growth: Codable {
         confidence = min(100,max(0,confidence + (positive ? 3 : -4)))
         warmth = min(100,max(0,warmth + (positive ? 1 : 0)))
         life.affect.feedback(positive)
+        recordExperience(positive ? .positiveFeedback : .correction, positive ? "用户认为回复有帮助" : "用户要求改进回复")
         journal.append(positive ? "收到正面反馈" : "收到纠正反馈，需要复核")
     }
     mutating func improve(_ proposal: String) -> Bool {
         let t = proposal.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, t.count <= 500, t != strategy else { return false }
-        strategy = t; revision += 1; journal.append("成长版本 \(revision)：\(t)")
+        strategy = t; revision += 1; recordExperience(.strategy,"已批准策略版本 \(revision)"); journal.append("成长版本 \(revision)：\(t)")
         if journal.count > 200 { journal.removeFirst(journal.count-200) }; return true
     }
     func prompt(_ query: String) -> String {
