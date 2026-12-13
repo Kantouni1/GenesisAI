@@ -63,7 +63,22 @@ struct MindProfile: Codable {
         }
     }
 }
+struct CapabilityCheck: Codable, Identifiable {
+    var id = UUID()
+    var date = Date()
+    var model: String
+    var revision: Int
+    var passed: Int
+    var total: Int
+    var seconds: Double
+}
 struct Growth: Codable {
+    var capabilityHistory: [CapabilityCheck]? = nil
+    var capabilityChecks: [CapabilityCheck] { capabilityHistory ?? [] }
+    mutating func recordCheck(_ check: CapabilityCheck) {
+        guard check.total > 0, check.passed >= 0, check.passed <= check.total else {return}
+        capabilityHistory = Array((capabilityChecks + [check]).suffix(40))
+    }
     var profileData: MindProfile? = nil
     var profile: MindProfile { get { profileData ?? MindProfile() } set { profileData = newValue } }
     mutating func initializeProfile() {
