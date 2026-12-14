@@ -23,7 +23,7 @@ import PDFKit
     @Published private(set) var comparisonResult = ""
     @Published var diagnostics: [String] = []
     private func log(_ text: String) { diagnostics.append("\(DateFormatter.localizedString(from:Date(),dateStyle:.none,timeStyle:.medium)) \(text)"); if diagnostics.count > 30 {diagnostics.removeFirst(diagnostics.count-30)} }
-    var diagnosticText: String { (["GenesisAI V1.0 开发版", "当前模型 \(activeModel)", "iOS \(UIDevice.current.systemVersion)", "内存总量 \(ProcessInfo.processInfo.physicalMemory / 1048576) MB", "模型已加载：\(ready ? "是" : "否")", "学习次数：\(growth.life.sessions)"] + diagnostics).joined(separator:"\n") }
+    var diagnosticText: String { (["GenesisAI V1.1 性能候选版", "当前模型 \(activeModel)", "iOS \(UIDevice.current.systemVersion)", "内存总量 \(ProcessInfo.processInfo.physicalMemory / 1048576) MB", "模型已加载：\(ready ? "是" : "否")", "学习次数：\(growth.life.sessions)"] + diagnostics).joined(separator:"\n") }
     private var bot: LocalModel?
     private let voice = VoicePlayer()
     private var cancelled = false
@@ -347,7 +347,7 @@ import PDFKit
             ]
             if !deep {c.queryItems?.append(URLQueryItem(name:"exintro",value:"1"))}
             var request = URLRequest(url:c.url!,timeoutInterval:25)
-            request.setValue("Zhiwei/1.0 (https://github.com/Kantouni1/GenesisAI)",forHTTPHeaderField:"User-Agent")
+            request.setValue("Zhiwei/1.1 (https://github.com/Kantouni1/GenesisAI)",forHTTPHeaderField:"User-Agent")
             let task=Task {try await URLSession.shared.data(for:request)}
             networkTask=task
             let (data,response)=try await withTaskCancellationHandler(operation:{try await task.value},onCancel:{task.cancel()})
@@ -473,25 +473,33 @@ import PDFKit
         busy=true;cancelled=false;streamingReply="";defer{busy=false;streamingReply=""}
         status="正在本地思考"
         bot.systemPrompt=system
-        let history=Array(growth.messages.suffix(6))
-        let facts=growth.referenceContext(input)
-        let context="\(growth.selfModel)\n建议策略：\(String(growth.strategy.prefix(80)))\n\(facts)"
-        growth.append("你",input);growth.suggestMemory(from:input);save()
         let mode=growth.answerMode
+        let history=Array(growth.messages.suffix(mode == .quick ? 2 : 6))
+        let facts=growth.referenceContext(input)
+        let context=mode == .quick ? String(facts.prefix(450)) : facts
+        let profileHint=mode == .quick ? "" : growth.selfModel+"\n"
+        var guidance=profileHint+"用户已确认的回答建议："+String(growth.strategy.prefix(80))+"\n"+mode.guidance+"\n"+growth.conversationGuidance
+        growth.append("你",input);growth.suggestMemory(from:input);save()
         let request:String
         let budget:Int32
         if case .plan(let goal)? = LocalIntent.parse(input) {
             request="为以下目标制定一份可行计划，包含目标、3到5个步骤、需要的资源、完成标准和风险。只提供建议，不执行、不声称已经完成任务。目标："+String(goal.prefix(700))
             budget=384
-        } else {request=String(input.prefix(900));budget=mode.budget}
+        } else {
+            request=String(input.prefix(900))
+            let oneSentence=["一句话","一句中文","只用一句","只回答一句","一句完整"].contains(where:{input.contains($0)})
+            if oneSentence {guidance+="\n按用户要求只写一句完整回答，不添加解释、列表或重复问候。"}
+            budget=oneSentence ? min(mode.budget,64) : mode.budget
+        }
         UserDefaults.standard.set(true,forKey:modelRiskKey)
-        await bot.respond(to:request,context:context+"\n"+mode.guidance+"\n"+growth.conversationGuidance,history:history,outputLimit:budget,onProgress:{[weak self] value in
+        await bot.respond(to:request,context:context,guidance:guidance,history:history,outputLimit:budget,onProgress:{[weak self] value in
             guard let self,!self.cancelled else {return};self.streamingReply=value
         })
         UserDefaults.standard.set(false,forKey:modelRiskKey)
         guard !cancelled,!Task.isCancelled else {status="已停止";return}
         let answer=bot.output.trimmingCharacters(in:.whitespacesAndNewlines)
         log("对话推理：\(bot.lastDuration.formatted(.number.precision(.fractionLength(1)))) 秒，返回码 \(bot.lastCode)")
+        if let first=bot.lastFirstTokenDuration {log("首段可见输出：\(String(format:"%.1f",first)) 秒")}
         guard !answer.isEmpty,answer != "..." else {status="无有效回复（返回码 \(bot.lastCode)）";return}
         growth.append(growth.name,answer);growth.recordExperience(.conversation,"完成一次本地对话");save();status="本地推理完成"
         if growth.speakReplies == true {speak(answer)}
