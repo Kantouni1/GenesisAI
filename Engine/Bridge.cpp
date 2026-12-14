@@ -9,6 +9,7 @@
 #include <memory>
 #include <chrono>
 #include <thread>
+#include <TargetConditionals.h>
 struct MindEngine { llama_model * model; std::atomic<bool> cancelled{false}; };
 static std::once_flag init;
 void * genesis_load(const char * path) {
@@ -26,15 +27,20 @@ int genesis_generate(void * h, const char * prompt, char * out, size_t cap, int 
     out[0]=0;
     auto * e = static_cast<MindEngine*>(h);
     if(e->cancelled.load()) return -4;
-    auto params=llama_context_default_params(); params.n_ctx=2048; params.n_batch=128; params.n_ubatch=64;
+    auto params=llama_context_default_params(); params.n_ctx=2048; params.n_batch=128; params.n_ubatch=128;
     // Keep decode conservative on older iPhones; allow limited parallel prefill.
     const unsigned cores=std::max(1u,std::thread::hardware_concurrency());
+    #if TARGET_OS_SIMULATOR
+    params.n_threads=static_cast<int>(std::min(4u,cores));
+    params.n_threads_batch=static_cast<int>(std::min(6u,cores));
+    #else
     params.n_threads=static_cast<int>(std::min(2u,cores));
     params.n_threads_batch=static_cast<int>(std::min(4u,cores));
+    #endif
     std::unique_ptr<llama_context,decltype(&llama_free)> ctx(llama_init_from_model(e->model,params),llama_free);
     if(!ctx) return -2;
     auto * vocab=llama_model_get_vocab(e->model);
-    const int maxOutput=std::max(64,std::min(output_limit,384));
+    const int maxOutput=std::max(16,std::min(output_limit,384));
     std::vector<llama_token> tokens(2048-maxOutput-8);
     int n=llama_tokenize(vocab,prompt,(int)strlen(prompt),tokens.data(),(int)tokens.size(),false,true);
     if(n<=0) return -3;
@@ -73,7 +79,7 @@ int genesis_generate(void * h, const char * prompt, char * out, size_t cap, int 
         result.append(piece,len);
         const auto now=std::chrono::steady_clock::now();
         if(progress && now-last>=std::chrono::milliseconds(100)) {progress(user,result.data(),result.size());last=now;}
-        if(llama_decode(ctx.get(),llama_batch_get_one(&token,1))) return -5;
+        if(i+1<maxOutput && llama_decode(ctx.get(),llama_batch_get_one(&token,1))) return -5;
     }
     if(e->cancelled.load()) return -4;
     if(progress && !result.empty()) progress(user,result.data(),result.size());
