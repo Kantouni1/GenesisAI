@@ -1,15 +1,15 @@
-name: Zhiwei V1.0 simulator smoke test
+name: Zhiwei V1.1 performance validation
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [v1.1-performance]
     paths:
       - '.github/workflows/simulator-smoke.yml'
       - 'Tools/simulator-smoke.sh'
 permissions:
   contents: read
 concurrency:
-  group: zhiwei-simulator-test
+  group: zhiwei-performance-test
   cancel-in-progress: false
 jobs:
   simulator:
@@ -27,12 +27,16 @@ jobs:
           command -v cmake || brew install cmake
           command -v xcodegen || brew install xcodegen
           bash -n Tools/simulator-smoke.sh
+      - name: Core regression tests
+        run: |
+          swiftc App/Growth.swift App/Learning.swift App/Recall.swift App/Knowledge.swift App/PersonalTools.swift Tests/main.swift -o /tmp/genesis-test
+          /tmp/genesis-test | tee simulator-results/core-tests.txt
       - name: Build simulator app, install, test and capture real screenshots
         run: bash Tools/simulator-smoke.sh
       - name: Upload simulator screenshots and test evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Zhiwei-V1-simulator-evidence
+          name: Zhiwei-V1.1-performance-evidence
           path: simulator-results/
           if-no-files-found: warn
