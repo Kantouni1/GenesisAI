@@ -75,8 +75,8 @@ struct CapabilityCheck: Codable, Identifiable {
 enum AnswerMode: String, Codable, CaseIterable {
     case quick, balanced, detailed
     var label: String {switch self {case .quick:return "简洁";case .balanced:return "均衡";case .detailed:return "详细"}}
-    var budget: Int32 {switch self {case .quick:return 128;case .balanced:return 256;case .detailed:return 384}}
-    var guidance: String {switch self {case .quick:return "简明直接回答。";case .balanced:return "清晰回答，必要时解释。";case .detailed:return "分步骤说明理由、依据与不确定性。"}}
+    var budget: Int32 {switch self {case .quick:return 64;case .balanced:return 192;case .detailed:return 384}}
+    var guidance: String {switch self {case .quick:return "直接给出结论，不复述问题，不重复内容。";case .balanced:return "清晰回答，必要时解释。";case .detailed:return "分步骤说明理由、依据与不确定性。"}}
 }
 struct MemorySuggestion: Codable, Identifiable {
     var id=UUID()
