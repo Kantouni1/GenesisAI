@@ -15,7 +15,7 @@ test -d .build/llama/.git
 cmake -S .build/llama -B .build/simulator-engine -G Xcode \
  -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator -DCMAKE_OSX_ARCHITECTURES="$arch" \
  -DCMAKE_OSX_DEPLOYMENT_TARGET=15.5 -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
- -DBUILD_SHARED_LIBS=OFF -DGGML_METAL=OFF -DGGML_ACCELERATE=OFF -DGGML_BLAS=OFF -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF \
+ -DBUILD_SHARED_LIBS=OFF -DGGML_METAL=OFF -DGGML_ACCELERATE=ON -DGGML_BLAS=OFF -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF \
  -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_COMMON=OFF
 cmake --build .build/simulator-engine --config Release --target llama
 mkdir -p Vendor/include
@@ -80,8 +80,15 @@ s=s.replace(anchor,anchor+'''
         selectedTab=0
         mind.growth.answerMode = .quick
         report("testing-model-reply:"+mind.activeModel)
+        let started=Date()
+        let before=mind.growth.messages.count
         await mind.send("你好，请用一句中文介绍你自己。")
-        guard let reply=mind.growth.messages.last,reply.role != "你",!reply.text.isEmpty else {report("FAIL: no model reply: "+mind.status);return}
+        guard mind.status == "本地推理完成",mind.growth.messages.count == before+2,let reply=mind.growth.messages.last,reply.role != "你",!reply.text.isEmpty else {report("FAIL: no model reply: "+mind.status);return}
+        let elapsed=Date().timeIntervalSince(started)
+        let sentenceMarks=reply.text.filter{"。！？!?".contains($0)}.count
+        let evidence=["model="+mind.activeModel,"elapsed_seconds="+String(format:"%.2f",elapsed),"reply_characters="+String(reply.text.count),"sentence_marks="+String(sentenceMarks),"reply="+reply.text,mind.diagnosticText].joined(separator:"\\n")
+        try? evidence.write(to:dir.appendingPathComponent("simulator-metrics.txt"),atomically:true,encoding:.utf8)
+        report("model-reply-completed:"+String(format:"%.2f",elapsed))
         guard await waitForCapture("02-model-reply") else{return}
         report("PASS: loaded model, nonempty generated reply, exact calculator result, navigation")
     }
@@ -126,7 +133,7 @@ data="$(xcrun simctl get_app_container "$udid" com.genesis.localmind data)"
 stage="$data/Documents/simulator-stage.txt"
 next="$data/Documents/simulator-next.txt"
 mkdir -p "$data/Documents"
-trap 'cp "$data/Documents/simulator-trace.txt" simulator-results/trace.txt 2>/dev/null || true; cp "$stage" simulator-results/last-stage.txt 2>/dev/null || true' EXIT
+trap 'cp "$data/Documents/simulator-metrics.txt" simulator-results/metrics.txt 2>/dev/null || true; cp "$data/Documents/simulator-trace.txt" simulator-results/trace.txt 2>/dev/null || true; cp "$stage" simulator-results/last-stage.txt 2>/dev/null || true' EXIT
 for name in 01-home 03-calculator 04-growth 05-knowledge 06-settings 02-model-reply; do
   found=0
   for i in $(seq 1 300); do
