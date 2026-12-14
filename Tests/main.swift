@@ -339,3 +339,8 @@ assert(kLegacy.conversationStyle == .natural)
 for _ in 0..<205 {styleSample.feedback(true)}
 assert(styleSample.journal.count<=200)
 print("PASS: conversation style persistence, legacy defaults and bounded activity journal")
+
+assert(AnswerMode.quick.budget == 64)
+assert(AnswerMode.balanced.budget == 192)
+assert(AnswerMode.detailed.budget == 384)
+print("PASS: performance mode generation budgets")
